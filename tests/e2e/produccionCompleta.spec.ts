@@ -2085,4 +2085,77 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     );
     expect([400, 401, 403]).toContain(publicOrderRes.status());
   });
+
+  test('56. Guardas de Seguridad en Módulo de Analítica de Tiempos de Servicio, Mapa de Calor de Horas Pico y Rendimiento KDS (/tiempos-servicio, /horas-pico, /rendimiento-cocina, /reportes, /cocina, /kds, /admin) + Storefront y Menú QR 100% offline sin errores', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const permissionErrors: string[] = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (/Missing or insufficient permissions/i.test(text)) {
+          permissionErrors.push(text);
+        }
+      }
+    });
+
+    const protectedRoutes = [
+      '/tiempos-servicio',
+      '/horas-pico',
+      '/rendimiento-cocina',
+      '/reportes',
+      '/cocina',
+      '/kds',
+      '/admin',
+    ];
+
+    for (const route of protectedRoutes) {
+      await page.goto(route);
+      await expect(page, `La ruta protegida ${route} debe exigir autenticación`).toHaveURL(/\/login/);
+      await expect(page.getByRole('heading', { name: /Panel de Operaciones/i })).toBeVisible();
+    }
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    await page.goto('/mesa/laparada/1');
+    await expect(page.getByRole('heading', { name: /Mesa 1/i })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    expect(pageErrors).toEqual([]);
+    expect(permissionErrors).toEqual([]);
+  });
+
+  test('57. Verificación en Vivo de Reglas Firestore de Tiempos de Servicio KDS en /domicilios y /ventas (laparada-26) + Disponibilidad Cloudflare Pages y Respaldo Firebase Hosting', async ({ request }) => {
+    const base = 'https://firestore.googleapis.com/v1/projects/laparada-26/databases/(default)/documents';
+
+    const domReadRes = await request.get(`${base}/domicilios?pageSize=1`);
+    expect(domReadRes.status()).toBe(403);
+
+    const domPatchRes = await request.patch(`${base}/domicilios/domicilio-qa-tiempos`, {
+      data: {
+        fields: {
+          enPreparacionEn: { timestampValue: '2026-11-29T05:00:00Z' },
+          listoCocinaEn: { timestampValue: '2026-11-29T05:10:00Z' },
+        },
+      },
+    });
+    expect(domPatchRes.status()).toBe(403);
+
+    const domDeleteRes = await request.delete(`${base}/domicilios/domicilio-qa-tiempos`);
+    expect(domDeleteRes.status()).toBe(403);
+
+    const ventasReadRes = await request.get(`${base}/ventas?pageSize=1`);
+    expect(ventasReadRes.status()).toBe(403);
+
+    const cfRes = await request.get('https://laparada.pages.dev');
+    expect(cfRes.status()).toBe(200);
+    expect(await cfRes.text()).toContain('id="root"');
+
+    const fbRes = await request.get('https://laparada-26.web.app');
+    expect(fbRes.status()).toBe(200);
+    expect(await fbRes.text()).toContain('id="root"');
+  });
 });

@@ -184,6 +184,9 @@ function ProtectedLayout() {
             <Route path="/pedidos" element={<WhatsAppPage />} />
             <Route path="/whatsapp" element={<WhatsAppPage />} />
             <Route path="/reportes" element={<ReportesPage />} />
+            <Route path="/tiempos-servicio" element={<ReportesPage />} />
+            <Route path="/horas-pico" element={<ReportesPage />} />
+            <Route path="/rendimiento-cocina" element={<ReportesPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/auditoria" element={isAdmin ? <AuditoriaPage /> : <Navigate to="/admin" replace />} />
             <Route path="/seguridad" element={isAdmin ? <AuditoriaPage /> : <Navigate to="/admin" replace />} />

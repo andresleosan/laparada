@@ -1,5 +1,6 @@
 // src/pages/ReportesPage.tsx
 import React from 'react';
+import { useLocation } from 'react-router-dom';
 import { useReportes } from '@/hooks/useReportes';
 import { formatCOP } from '@/utils/formatCOP';
 import { formatFechaLarga, formatHora } from '@/utils/dateUtils';
@@ -21,6 +22,7 @@ import { EstadoResultadosCard } from '@/components/reportes/EstadoResultadosCard
 import { AlertaUmbralMermasCard } from '@/components/reportes/AlertaUmbralMermasCard';
 import { TopInsumosCostoCard } from '@/components/reportes/TopInsumosCostoCard';
 import { AnaliticaTandasReporteCard } from '@/components/reportes/AnaliticaTandasReporteCard';
+import { AnaliticaTiemposServicioCard } from '@/components/reportes/AnaliticaTiemposServicioCard';
 import { ResumenTributarioReporteCard } from '@/components/contabilidad/ResumenTributarioReporteCard';
 import { CentroMetasPresupuestoCard } from '@/components/reportes/CentroMetasPresupuestoCard';
 import { ConfigurarMetasPresupuestoModal } from '@/components/reportes/ConfigurarMetasPresupuestoModal';
@@ -37,6 +39,7 @@ import type { RangoFechaContable } from '@/types/contabilidad';
 import type { CierreCaja } from '@/types/cierreCaja';
 
 export function ReportesPage() {
+  const location = useLocation();
   const { negocioActual, esSuperAdmin, usuarioNegocio } = useNegocio();
   const puedeEditarMetas = esSuperAdmin || usuarioNegocio?.rol === 'admin';
   const {
@@ -51,6 +54,7 @@ export function ReportesPage() {
     insumos,
     estadoResultados,
     analiticaTandas,
+    analiticaTiemposServicio,
     tipoPeriodo,
     rangoPeriodo,
     loading,
@@ -58,6 +62,7 @@ export function ReportesPage() {
     cambiarPeriodo,
     exportarPLCSV,
     exportarTandasCSV,
+    exportarTiemposServicioCSV,
     refresh,
   } = useReportes();
 
@@ -96,6 +101,19 @@ export function ReportesPage() {
       cambiarMesMetas(obtenerMesKey(rangoPeriodo.inicio));
     }
   }, [tipoPeriodo, rangoPeriodo.inicio, cambiarMesMetas]);
+
+  React.useEffect(() => {
+    if (loading) return;
+    const debeEnfocarTiempos =
+      location.hash === '#tiempos-servicio' ||
+      ['/tiempos-servicio', '/horas-pico', '/rendimiento-cocina'].includes(location.pathname);
+    if (debeEnfocarTiempos && typeof document !== 'undefined') {
+      const target = document.getElementById('tiempos-servicio');
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [loading, location.hash, location.pathname]);
 
   const ventasPorProducto = React.useMemo(() => {
     const counts: Record<string, number> = {};
@@ -388,6 +406,13 @@ export function ReportesPage() {
           tandas={tandas}
           etiquetaPeriodo={rangoPeriodo.etiqueta}
           onExportarCsv={exportarTandasCSV}
+        />
+
+        {/* Analítica de Tiempos de Servicio, Mapa de Calor (Día × Hora) y Rendimiento KDS */}
+        <AnaliticaTiemposServicioCard
+          analitica={analiticaTiemposServicio}
+          nombreNegocio={negocioActual.nombre || 'La Parada'}
+          onExportarCsv={exportarTiemposServicioCSV}
         />
 
         {/* Historial de Cierres de Caja */}

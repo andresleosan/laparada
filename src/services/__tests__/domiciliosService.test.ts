@@ -46,6 +46,7 @@ import {
   getDomiciliosActivos,
   getDomiciliosEntregados,
   guardarConfiguracionZonasDomicilio,
+  updateDomicilioEstado,
 } from '../domiciliosService';
 
 describe('lecturas y operaciones de domicilios', () => {
@@ -168,6 +169,48 @@ describe('lecturas y operaciones de domicilios', () => {
         zonaDomicilioNombre: 'Cercana (Centro - Caobos)',
         tiempoEstimadoMin: 25,
         rastreoToken: expect.stringMatching(/^[0-9a-f]{32}$/),
+      })
+    );
+  });
+
+  it('registra enPreparacionEn y listoCocinaEn al avanzar el estado KDS', async () => {
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, fn) => {
+      await fn({
+        get: vi.fn().mockResolvedValue({
+          exists: () => true,
+          data: () => ({ negocioId: 'laparada', estado: 'pendiente' }),
+        }),
+        update: txUpdate,
+      });
+    });
+
+    await updateDomicilioEstado('dom-kds-1', 'en_preparacion', 'laparada');
+    expect(txUpdate).toHaveBeenCalledWith(
+      { id: 'dom-kds-1' },
+      expect.objectContaining({
+        estado: 'en_preparacion',
+        enPreparacionEn: expect.anything(),
+      })
+    );
+
+    const txUpdateListo = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, fn) => {
+      await fn({
+        get: vi.fn().mockResolvedValue({
+          exists: () => true,
+          data: () => ({ negocioId: 'laparada', estado: 'en_preparacion' }),
+        }),
+        update: txUpdateListo,
+      });
+    });
+
+    await updateDomicilioEstado('dom-kds-1', 'en_camino', 'laparada');
+    expect(txUpdateListo).toHaveBeenCalledWith(
+      { id: 'dom-kds-1' },
+      expect.objectContaining({
+        estado: 'en_camino',
+        listoCocinaEn: expect.anything(),
       })
     );
   });

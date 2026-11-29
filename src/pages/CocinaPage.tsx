@@ -19,6 +19,7 @@ import { ComandaCard } from '@/components/cocina/ComandaCard';
 import { RegistroRapidoBpmModal } from '@/components/bpm/RegistroRapidoBpmModal';
 import { ReportarFallaModal } from '@/components/mantenimiento/ReportarFallaModal';
 import { Control86DrawerModal } from '@/components/control86/Control86DrawerModal';
+import { RendimientoKdsDrawerModal } from '@/components/cocina/RendimientoKdsDrawerModal';
 import {
   RegistrarMermaOperativaModal,
   type ComandaContextoMerma,
@@ -154,12 +155,14 @@ export function CocinaPage() {
     actionLoadingId,
     cantidadEn86 = 0,
     cantidadUltimasPorciones = 0,
+    resumenTurnoKds,
   } = useCocinaKDS();
 
   const [layoutView, setLayoutView] = useState<KdsLayoutView>('kanban');
   const [bpmModalOpen, setBpmModalOpen] = useState(false);
   const [fallaModalOpen, setFallaModalOpen] = useState(false);
   const [control86ModalOpen, setControl86ModalOpen] = useState(false);
+  const [rendimientoModalOpen, setRendimientoModalOpen] = useState(false);
   const [mermaCocinaState, setMermaCocinaState] = useState<{
     isOpen: boolean;
     comandaContexto: ComandaContextoMerma | null;
@@ -201,6 +204,13 @@ export function CocinaPage() {
         onAbrirBitacoraBpm={() => setBpmModalOpen(true)}
         onAbrirReporteFalla={() => setFallaModalOpen(true)}
         onAbrirControl86={() => setControl86ModalOpen(true)}
+        onAbrirRendimientoKds={() => setRendimientoModalOpen(true)}
+        tasaSlaTurnoPct={resumenTurnoKds?.tasaSlaCocinaPct ?? null}
+        tiempoPromedioTurnoMin={resumenTurnoKds?.tiempoPromedioCocinaMin ?? null}
+        tieneCuelloBotellaTurno={Boolean(
+          resumenTurnoKds?.estacionCuelloBotella ||
+            (resumenTurnoKds?.activasSobreObjetivo ?? 0) > 0
+        )}
         cantidadEn86={cantidadEn86}
         cantidadUltimasPorciones={cantidadUltimasPorciones}
         onAbrirMermaCocina={() =>
@@ -456,6 +466,14 @@ export function CocinaPage() {
         <Control86DrawerModal
           isOpen={control86ModalOpen}
           onClose={() => setControl86ModalOpen(false)}
+        />
+      )}
+
+      {rendimientoModalOpen && resumenTurnoKds && (
+        <RendimientoKdsDrawerModal
+          isOpen={rendimientoModalOpen}
+          onClose={() => setRendimientoModalOpen(false)}
+          resumen={resumenTurnoKds}
         />
       )}
     </div>

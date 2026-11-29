@@ -370,9 +370,10 @@ const navigationGroups: AdminNavigationGroup[] = [
         path: '/reportes',
         title: 'Reportes',
         shortTitle: 'Reportes',
-        description: 'Balance y composición del resultado.',
+        description: 'Balance P&L, tiempos de servicio, mapa de calor de horas pico y KDS.',
         section: 'Análisis',
         icon: BarChart3,
+        aliases: ['/tiempos-servicio', '/horas-pico', '/rendimiento-cocina'],
       },
       {
         path: '/analytics',

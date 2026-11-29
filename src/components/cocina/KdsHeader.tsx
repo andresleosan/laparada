@@ -5,6 +5,7 @@ import {
   Bell,
   Clock,
   Flame,
+  Gauge,
   Maximize2,
   Minimize2,
   Thermometer,
@@ -28,6 +29,10 @@ export interface KdsHeaderProps {
   onAbrirBitacoraBpm?: () => void;
   onAbrirReporteFalla?: () => void;
   onAbrirControl86?: () => void;
+  onAbrirRendimientoKds?: () => void;
+  tasaSlaTurnoPct?: number | null;
+  tiempoPromedioTurnoMin?: number | null;
+  tieneCuelloBotellaTurno?: boolean;
   cantidadEn86?: number;
   cantidadUltimasPorciones?: number;
   estacionFiltro?: EstacionFiltro;
@@ -45,6 +50,10 @@ export const KdsHeader = ({
   onAbrirBitacoraBpm,
   onAbrirReporteFalla,
   onAbrirControl86,
+  onAbrirRendimientoKds,
+  tasaSlaTurnoPct = null,
+  tiempoPromedioTurnoMin = null,
+  tieneCuelloBotellaTurno = false,
   cantidadEn86 = 0,
   cantidadUltimasPorciones = 0,
   estacionFiltro = 'todas',
@@ -171,6 +180,29 @@ export const KdsHeader = ({
               {(cantidadEn86 > 0 || cantidadUltimasPorciones > 0) && (
                 <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-black text-white">
                   {cantidadEn86 > 0 ? cantidadEn86 : `!${cantidadUltimasPorciones}`}
+                </span>
+              )}
+            </button>
+          )}
+
+          {onAbrirRendimientoKds && (
+            <button
+              type="button"
+              onClick={onAbrirRendimientoKds}
+              aria-label="Abrir rendimiento SLA de cocina del turno"
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold min-h-[44px] transition-colors ${
+                tieneCuelloBotellaTurno
+                  ? 'border-amber-500/60 bg-amber-950/50 text-amber-200 hover:bg-amber-900/50'
+                  : 'border-sky-500/40 bg-sky-950/35 text-sky-200 hover:bg-sky-900/45'
+              }`}
+            >
+              <Gauge className="h-4 w-4 text-sky-300" aria-hidden="true" />
+              <span>Rendimiento SLA</span>
+              {(tasaSlaTurnoPct !== null || tiempoPromedioTurnoMin !== null) && (
+                <span className="rounded-full bg-black/40 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+                  {tasaSlaTurnoPct !== null
+                    ? `${tasaSlaTurnoPct}%`
+                    : `${Math.round(tiempoPromedioTurnoMin ?? 0)}m`}
                 </span>
               )}
             </button>

@@ -48,6 +48,25 @@ describe('KdsHeader & KdsFilters', () => {
       expect(html).toContain('Silenciado');
       expect(html).not.toContain('Demora máx:');
     });
+
+    it('muestra el botón Rendimiento SLA con la tasa de cumplimiento cuando se provee el handler', () => {
+      const html = renderToStaticMarkup(
+        <KdsHeader
+          totalPendientes={1}
+          totalEnPreparacion={1}
+          totalListos={2}
+          tiempoMasAntiguoMin={8}
+          sonidoHabilitado={true}
+          onToggleSonido={vi.fn()}
+          onProbarSonido={vi.fn()}
+          onAbrirRendimientoKds={vi.fn()}
+          tasaSlaTurnoPct={92}
+        />
+      );
+
+      expect(html).toContain('Rendimiento SLA');
+      expect(html).toContain('92%');
+    });
   });
 
   describe('KdsFilters', () => {

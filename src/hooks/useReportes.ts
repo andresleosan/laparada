@@ -2,8 +2,10 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type {
   AnaliticaTandasConsolidada,
+  AnaliticaTiemposServicio,
   CierreCaja,
   Combo,
+  Domicilio,
   EstadoResultadosPL,
   Gasto,
   Insumo,
@@ -33,6 +35,10 @@ import {
   obtenerRangoFechaReporte,
 } from '@/utils/analiticaFinancieraUtils';
 import { calcularAnaliticaTandas, descargarHistorialTandasCsv } from '@/utils/tandaUtils';
+import {
+  calcularAnaliticaTiemposServicio,
+  descargarCsvAnaliticaTiemposServicio,
+} from '@/utils/tiemposServicioUtils';
 
 export const DEFAULT_REPORT_DAYS = 30;
 
@@ -55,6 +61,7 @@ export interface ReporteResumen {
 export interface UseReportesResult {
   resumen: ReporteResumen;
   ventas: Venta[];
+  domicilios: Domicilio[];
   gastos: Gasto[];
   cierres: CierreCaja[];
   tandas: TandaVitrina[];
@@ -64,6 +71,7 @@ export interface UseReportesResult {
   insumos: Insumo[];
   estadoResultados: EstadoResultadosPL;
   analiticaTandas: AnaliticaTandasConsolidada;
+  analiticaTiemposServicio: AnaliticaTiemposServicio;
   tipoPeriodo: TipoPeriodoReporte;
   rangoPeriodo: RangoFechaReporte;
   loading: boolean;
@@ -72,6 +80,7 @@ export interface UseReportesResult {
   filtrarPorFecha: (inicio: Date, fin: Date) => Promise<void>;
   exportarPLCSV: () => void;
   exportarTandasCSV: () => void;
+  exportarTiemposServicioCSV: () => void;
   refresh: () => Promise<void>;
 }
 
@@ -100,6 +109,7 @@ export function useReportes(): UseReportesResult {
   });
 
   const [ventas, setVentas] = useState<Venta[]>([]);
+  const [domicilios, setDomicilios] = useState<Domicilio[]>([]);
   const [gastos, setGastos] = useState<Gasto[]>([]);
   const [cierres, setCierres] = useState<CierreCaja[]>([]);
   const [tandas, setTandas] = useState<TandaVitrina[]>([]);
@@ -165,6 +175,14 @@ export function useReportes(): UseReportesResult {
           where('negocioId', '==', tenantId)
         );
 
+        const domiciliosQuery = query(
+          collection(db, 'domicilios'),
+          where('negocioId', '==', tenantId),
+          where('creadoEn', '>=', tsInicio),
+          where('creadoEn', '<=', tsFin),
+          orderBy('creadoEn', 'desc')
+        );
+
         const [
           ventasSnap,
           gastosSnap,
@@ -172,6 +190,7 @@ export function useReportes(): UseReportesResult {
           productosSnap,
           combosSnap,
           insumosSnap,
+          domiciliosSnap,
           cierresData,
           tandasData,
         ] = await Promise.all([
@@ -181,6 +200,7 @@ export function useReportes(): UseReportesResult {
           getDocs(productosQuery),
           getDocs(combosQuery),
           getDocs(insumosQuery),
+          getDocs(domiciliosQuery),
           getUltimosCierres(tenantId, 30),
           getTandasPorFecha(tenantId, inicio, fin),
         ]);
@@ -195,8 +215,10 @@ export function useReportes(): UseReportesResult {
         const productosData = productosSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Producto));
         const combosData = combosSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Combo));
         const insumosData = insumosSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Insumo));
+        const domiciliosData = domiciliosSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Domicilio));
 
         setVentas(ventasData);
+        setDomicilios(domiciliosData);
         setGastos(gastosData);
         setMovimientosKardex(movimientosData);
         setProductos(productosData);
@@ -280,6 +302,21 @@ export function useReportes(): UseReportesResult {
   );
 
   /**
+   * Cálculo memoizado de analítica de tiempos de servicio, mapa de calor y KDS
+   */
+  const analiticaTiemposServicio = useMemo<AnaliticaTiemposServicio>(
+    () =>
+      calcularAnaliticaTiemposServicio({
+        domicilios,
+        ventas,
+        productos,
+        combos,
+        etiquetaPeriodo: rangoPeriodo.etiqueta,
+      }),
+    [domicilios, ventas, productos, combos, rangoPeriodo.etiqueta]
+  );
+
+  /**
    * Exporta el Estado de Resultados a archivo CSV estructurado
    */
   const exportarPLCSV = useCallback(() => {
@@ -293,9 +330,20 @@ export function useReportes(): UseReportesResult {
     descargarHistorialTandasCsv(tandas, negocioActual.nombre || 'La Parada');
   }, [tandas, negocioActual.nombre]);
 
+  /**
+   * Exporta analítica de tiempos de servicio, mapa de calor y rendimiento KDS a CSV
+   */
+  const exportarTiemposServicioCSV = useCallback(() => {
+    descargarCsvAnaliticaTiemposServicio(
+      analiticaTiemposServicio,
+      negocioActual.nombre || 'La Parada'
+    );
+  }, [analiticaTiemposServicio, negocioActual.nombre]);
+
   return {
     resumen,
     ventas,
+    domicilios,
     gastos,
     cierres,
     tandas,
@@ -305,6 +353,7 @@ export function useReportes(): UseReportesResult {
     insumos,
     estadoResultados,
     analiticaTandas,
+    analiticaTiemposServicio,
     tipoPeriodo,
     rangoPeriodo,
     loading,
@@ -313,6 +362,7 @@ export function useReportes(): UseReportesResult {
     filtrarPorFecha,
     exportarPLCSV,
     exportarTandasCSV,
+    exportarTiemposServicioCSV,
     refresh,
   };
 }

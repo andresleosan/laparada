@@ -137,10 +137,18 @@ export async function updateDomicilioEstado(
 
       const domicilio = { ...snapshot.data(), id: snapshot.id } as Domicilio;
       assertDeliveryTransition(domicilio.estado, nuevoEstado);
-      transaction.update(docRef, {
+      const ahoraTs = Timestamp.now();
+      const updates: Record<string, unknown> = {
         estado: nuevoEstado,
-        actualizadoEn: Timestamp.now(),
-      });
+        actualizadoEn: ahoraTs,
+      };
+      if (nuevoEstado === 'en_preparacion' && !domicilio.enPreparacionEn) {
+        updates.enPreparacionEn = ahoraTs;
+      }
+      if (nuevoEstado === 'en_camino' && !domicilio.listoCocinaEn) {
+        updates.listoCocinaEn = ahoraTs;
+      }
+      transaction.update(docRef, updates);
     });
   } catch (error) {
     console.error('Error updating domicilio estado:', error);
@@ -375,12 +383,17 @@ export async function tomarDomicilioParaEntrega(
         throw new Error('El pedido ya fue entregado');
       }
 
-      transaction.update(docRef, {
+      const ahoraTs = Timestamp.now();
+      const updates: Record<string, unknown> = {
         estado: 'en_camino',
         domiciliarioId,
         domiciliarioNombre: domiciliarioNombre.trim(),
-        actualizadoEn: Timestamp.now(),
-      });
+        actualizadoEn: ahoraTs,
+      };
+      if (!data.listoCocinaEn) {
+        updates.listoCocinaEn = ahoraTs;
+      }
+      transaction.update(docRef, updates);
     });
   } catch (error) {
     console.error('Error tomando domicilio para entrega:', error);
@@ -417,14 +430,18 @@ export async function asignarRepartidorDomicilio(
       throw new Error('El pedido ya fue entregado');
     }
 
+    const ahoraTs = Timestamp.now();
     const updates: Record<string, unknown> = {
       domiciliarioId: idLimpio,
       domiciliarioNombre: nombreLimpio,
-      actualizadoEn: Timestamp.now(),
+      actualizadoEn: ahoraTs,
     };
 
     if (despacharEnCamino) {
       updates.estado = 'en_camino';
+      if (!data.listoCocinaEn) {
+        updates.listoCocinaEn = ahoraTs;
+      }
     }
 
     transaction.update(docRef, updates);

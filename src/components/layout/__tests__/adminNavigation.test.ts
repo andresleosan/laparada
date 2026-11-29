@@ -331,4 +331,22 @@ describe('adminNavigation', () => {
     expect(isAdminRouteActive('/control-86', '/productos')).toBe(true);
     expect(isAdminRouteActive('/especiales', '/productos')).toBe(true);
   });
+
+  it('reconoce los alias de tiempos de servicio, horas pico y rendimiento de cocina en Reportes', () => {
+    expect(getAdminRouteMeta('/tiempos-servicio')).toMatchObject({
+      path: '/reportes',
+      section: 'Análisis',
+    });
+    expect(getAdminRouteMeta('/horas-pico')).toMatchObject({
+      path: '/reportes',
+      section: 'Análisis',
+    });
+    expect(getAdminRouteMeta('/rendimiento-cocina')).toMatchObject({
+      path: '/reportes',
+      section: 'Análisis',
+    });
+    expect(isAdminRouteActive('/tiempos-servicio', '/reportes')).toBe(true);
+    expect(isAdminRouteActive('/horas-pico', '/reportes')).toBe(true);
+    expect(isAdminRouteActive('/rendimiento-cocina', '/reportes')).toBe(true);
+  });
 });

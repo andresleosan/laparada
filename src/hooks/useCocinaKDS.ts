@@ -8,9 +8,11 @@ import type {
   EstadoDomicilio,
   PerfilDietetico,
   Producto,
+  ResumenRendimientoTurnoKds,
 } from '@/types';
 import { construirLookupPerfilDietetico } from '@/utils/alergenosUtils';
 import {
+  getDomiciliosEntregados,
   onDomiciliosActivosChange,
   onNuevoDomicilio,
   updateDomicilioEstado,
@@ -35,6 +37,7 @@ import {
   contarComandasPorEstacion,
   filtrarComandasPorEstacion,
 } from '@/utils/estacionesCocinaUtils';
+import { calcularResumenTurnoKds } from '@/utils/tiemposServicioUtils';
 import { createToast } from '@/components/ui/Toast';
 
 const STORAGE_SOUND_KEY = 'laparada_kds_sound';
@@ -71,6 +74,7 @@ export interface UseCocinaKdsResult {
   actionLoadingId: string | null;
   cantidadEn86: number;
   cantidadUltimasPorciones: number;
+  resumenTurnoKds: ResumenRendimientoTurnoKds;
 }
 
 export function useCocinaKDS(): UseCocinaKdsResult {
@@ -86,6 +90,7 @@ export function useCocinaKDS(): UseCocinaKdsResult {
   const [busqueda, setBusqueda] = useState<string>('');
   const [productosCatalogo, setProductosCatalogo] = useState<Producto[]>([]);
   const [combosCatalogo, setCombosCatalogo] = useState<Combo[]>([]);
+  const [entregadosHoy, setEntregadosHoy] = useState<Domicilio[]>([]);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   // Sonido de comanda (persistido en localStorage)
@@ -288,6 +293,19 @@ export function useCocinaKDS(): UseCocinaKdsResult {
     [tenantId]
   );
 
+  const cargarEntregadosHoy = useCallback(async () => {
+    try {
+      const lista = await getDomiciliosEntregados(tenantId);
+      setEntregadosHoy(lista);
+    } catch {
+      // Fallback seguro: no bloquea la operación KDS si falla la consulta histórica del día
+    }
+  }, [tenantId]);
+
+  useEffect(() => {
+    void cargarEntregadosHoy();
+  }, [cargarEntregadosHoy]);
+
   // Marcar entregada directamente desde KDS (para mostrador o entrega inmediata)
   const marcarEntregada = useCallback(
     async (comandaId: string) => {
@@ -295,6 +313,7 @@ export function useCocinaKDS(): UseCocinaKdsResult {
       try {
         await finalizarDomicilio(comandaId, tenantId);
         createToast('🎉 Comanda entregada y venta registrada', 'success', 3000);
+        void cargarEntregadosHoy();
       } catch (err) {
         console.error('Error entregando comanda desde cocina:', err);
         createToast('No se pudo registrar la entrega', 'error');
@@ -302,7 +321,7 @@ export function useCocinaKDS(): UseCocinaKdsResult {
         setActionLoadingId(null);
       }
     },
-    [tenantId]
+    [tenantId, cargarEntregadosHoy]
   );
 
   // Filtrado y agrupación
@@ -334,6 +353,17 @@ export function useCocinaKDS(): UseCocinaKdsResult {
   const resumen86 = useMemo(
     () => calcularResumenTablero86(productosCatalogo, combosCatalogo, new Date(ahora)),
     [productosCatalogo, combosCatalogo, ahora]
+  );
+
+  const resumenTurnoKds = useMemo(
+    () =>
+      calcularResumenTurnoKds({
+        activos,
+        entregadosHoy,
+        catalogoLookup,
+        ahoraMs: ahora,
+      }),
+    [activos, entregadosHoy, catalogoLookup, ahora]
   );
 
   return {
@@ -368,5 +398,6 @@ export function useCocinaKDS(): UseCocinaKdsResult {
     actionLoadingId,
     cantidadEn86: resumen86.totalEn86,
     cantidadUltimasPorciones: resumen86.totalUltimasPorciones,
+    resumenTurnoKds,
   };
 }

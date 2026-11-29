@@ -63,6 +63,7 @@ export * from './bpm';
 export * from './mantenimiento';
 export * from './reclamo';
 export * from './preciosProveedores';
+export * from './tiemposServicio';
 
 /**
  * Origen de la venta: punto físico (POS), WhatsApp, Tienda Web o Kiosco de Autoservicio
@@ -283,6 +284,8 @@ export interface Domicilio {
   pagado?: boolean;        // Si el pedido ya fue abonado en caja
   creadoEn: Timestamp;
   actualizadoEn: Timestamp;
+  enPreparacionEn?: Timestamp;
+  listoCocinaEn?: Timestamp;
   entregadoEn?: Timestamp;
   ventaId?: string;        // Se establece cuando se marca como entregado
   rastreoToken?: string;   // Token público para seguimiento sin login en /rastreo/:token

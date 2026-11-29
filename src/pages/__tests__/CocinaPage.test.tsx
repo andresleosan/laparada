@@ -106,6 +106,7 @@ describe('CocinaPage', () => {
     expect(html).toContain('Entregar / Despachado');
     expect(html).toContain('Bitácora BPM');
     expect(html).toContain('Control 86');
+    expect(html).toContain('Rendimiento SLA');
     expect(html).toContain('Reportar Falla');
     expect(html).toContain('Reportar Merma');
     expect(html).toContain('Reportar desperdicio / incidente');

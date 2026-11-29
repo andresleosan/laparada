@@ -49,6 +49,7 @@ import { SemaforoSanitarioWidget } from '@/components/dashboard/SemaforoSanitari
 import { BitacoraBpmWidget } from '@/components/dashboard/BitacoraBpmWidget';
 import { MantenimientoWidget } from '@/components/dashboard/MantenimientoWidget';
 import { ReclamosWidget } from '@/components/dashboard/ReclamosWidget';
+import { TiemposServicioWidget } from '@/components/dashboard/TiemposServicioWidget';
 import { ConfigurarMetasPresupuestoModal } from '@/components/reportes/ConfigurarMetasPresupuestoModal';
 import { useBitacoraBpm } from '@/hooks/useBitacoraBpm';
 import { useMantenimiento } from '@/hooks/useMantenimiento';
@@ -70,7 +71,14 @@ export function DashboardPage() {
   const lotesInventario = useLotesInventario();
   const bitacoraBpm = useBitacoraBpm();
   const mantenimiento = useMantenimiento();
-  const { resumen, ventas, loading: loadingReportes, error: reportesError, refresh: refreshReportes } = useReportes();
+  const {
+    resumen,
+    ventas,
+    analiticaTiemposServicio,
+    loading: loadingReportes,
+    error: reportesError,
+    refresh: refreshReportes,
+  } = useReportes();
   const reclamosPqrs = useReclamos({ totalPedidosMes: resumen.cantidadVentas });
   const {
     activos,
@@ -820,6 +828,14 @@ export function DashboardPage() {
               loading={reclamosPqrs.loading}
               error={reclamosPqrs.error}
               onReintentar={reclamosPqrs.refresh}
+            />
+
+            {/* Tiempos KDS, SLA de Cocina y Mapa de Calor de Horas Pico */}
+            <TiemposServicioWidget
+              analitica={analiticaTiemposServicio}
+              loading={loadingReportes}
+              error={reportesError}
+              onReintentar={handleRefresh}
             />
 
             {/* Resumen Ejecutivo Diario por Correo */}

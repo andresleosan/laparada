@@ -191,5 +191,15 @@ describe('ProveedoresPage', () => {
     expect(html).toContain('Comparador de Proveedores &amp; Índice de Inflación de Bodega');
     expect(html).toContain('+ Registrar Cotización');
   });
+
+  it('abre directamente la pestaña de Pronóstico & Mercado cuando recibe ?tab=pronostico', () => {
+    const html = renderToStaticMarkup(
+      <StaticRouter location="/proveedores?tab=pronostico">
+        <ProveedoresPage />
+      </StaticRouter>
+    );
+
+    expect(html).toContain('Pronóstico &amp; Mercado');
+  });
 });
 

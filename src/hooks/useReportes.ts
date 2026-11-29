@@ -12,6 +12,7 @@ import type {
   MovimientoKardex,
   Producto,
   RangoFechaReporte,
+  ResultadoPronosticoDemanda,
   TandaVitrina,
   TipoPeriodoReporte,
   Venta,
@@ -39,6 +40,10 @@ import {
   calcularAnaliticaTiemposServicio,
   descargarCsvAnaliticaTiemposServicio,
 } from '@/utils/tiemposServicioUtils';
+import {
+  calcularPronosticoDemanda,
+  descargarCsvPronosticoDemanda,
+} from '@/utils/pronosticoDemandaUtils';
 
 export const DEFAULT_REPORT_DAYS = 30;
 
@@ -72,6 +77,7 @@ export interface UseReportesResult {
   estadoResultados: EstadoResultadosPL;
   analiticaTandas: AnaliticaTandasConsolidada;
   analiticaTiemposServicio: AnaliticaTiemposServicio;
+  pronosticoDemanda: ResultadoPronosticoDemanda;
   tipoPeriodo: TipoPeriodoReporte;
   rangoPeriodo: RangoFechaReporte;
   loading: boolean;
@@ -81,6 +87,7 @@ export interface UseReportesResult {
   exportarPLCSV: () => void;
   exportarTandasCSV: () => void;
   exportarTiemposServicioCSV: () => void;
+  exportarPronosticoCSV: () => void;
   refresh: () => Promise<void>;
 }
 
@@ -317,6 +324,24 @@ export function useReportes(): UseReportesResult {
   );
 
   /**
+   * Cálculo memoizado de pronóstico semanal de demanda y sugerencias de compra
+   */
+  const pronosticoDemanda = useMemo<ResultadoPronosticoDemanda>(
+    () =>
+      calcularPronosticoDemanda({
+        ventas,
+        productos,
+        combos,
+        insumos,
+        movimientosKardex,
+        horizonteDias: 7,
+        margenSeguridadPct: 15,
+        incluirEmpaques: true,
+      }),
+    [ventas, productos, combos, insumos, movimientosKardex]
+  );
+
+  /**
    * Exporta el Estado de Resultados a archivo CSV estructurado
    */
   const exportarPLCSV = useCallback(() => {
@@ -340,6 +365,16 @@ export function useReportes(): UseReportesResult {
     );
   }, [analiticaTiemposServicio, negocioActual.nombre]);
 
+  /**
+   * Exporta pronóstico de demanda y lista de mercado a CSV
+   */
+  const exportarPronosticoCSV = useCallback(() => {
+    descargarCsvPronosticoDemanda(
+      pronosticoDemanda,
+      negocioActual.nombre || 'La Parada'
+    );
+  }, [pronosticoDemanda, negocioActual.nombre]);
+
   return {
     resumen,
     ventas,
@@ -354,6 +389,7 @@ export function useReportes(): UseReportesResult {
     estadoResultados,
     analiticaTandas,
     analiticaTiemposServicio,
+    pronosticoDemanda,
     tipoPeriodo,
     rangoPeriodo,
     loading,
@@ -363,6 +399,7 @@ export function useReportes(): UseReportesResult {
     exportarPLCSV,
     exportarTandasCSV,
     exportarTiemposServicioCSV,
+    exportarPronosticoCSV,
     refresh,
   };
 }

@@ -11,6 +11,7 @@ import {
   Clock,
   CheckCircle2,
   Calendar,
+  CalendarRange,
   Users,
   Filter,
   ShoppingCart,
@@ -20,8 +21,10 @@ import { useProveedores, type FiltroEstadoFactura } from '@/hooks/useProveedores
 import { useInventario } from '@/hooks/useInventario';
 import { useKardex } from '@/hooks/useKardex';
 import { usePreciosProveedores } from '@/hooks/usePreciosProveedores';
+import { usePronosticoDemanda } from '@/hooks/usePronosticoDemanda';
 import { useNegocio } from '@/context/NegocioContext';
 import { getCombos, getProductos } from '@/services/productosService';
+import { createToast } from '@/components/ui/Toast';
 import { ProveedorCard } from '@/components/proveedores/ProveedorCard';
 import { FacturaCompraCard } from '@/components/proveedores/FacturaCompraCard';
 import { NuevoProveedorModal } from '@/components/proveedores/NuevoProveedorModal';
@@ -34,11 +37,13 @@ import { OrdenesCompraIntelligentSection } from '@/components/proveedores/Ordene
 import { ComparadorPreciosView } from '@/components/proveedores/ComparadorPreciosView';
 import { RegistrarCotizacionPrecioModal } from '@/components/proveedores/RegistrarCotizacionPrecioModal';
 import { DetalleHistoricoPrecioModal } from '@/components/proveedores/DetalleHistoricoPrecioModal';
+import { PronosticoDemandaView } from '@/components/inventario/PronosticoDemandaView';
 import { CATEGORIAS_PROVEEDOR_CONFIG } from '@/utils/proveedoresUtils';
 import {
   generarSugerenciasReabastecimiento,
   generarNumeroOrdenCompra,
 } from '@/utils/ordenesCompraYConteoUtils';
+import { convertirGrupoPronosticoAItemsOrden } from '@/utils/pronosticoDemandaUtils';
 import { formatCOP } from '@/utils/formatCOP';
 import type {
   Proveedor,
@@ -50,11 +55,18 @@ import type {
 import type {
   Combo,
   ComparativaInsumoProveedores,
+  GrupoOrdenCompraPronostico,
   OfertaProveedorInsumo,
   Producto,
 } from '@/types';
 
-type PestañaProveedores = 'facturas' | 'ordenes' | 'comparador' | 'directorio' | 'vencimientos';
+type PestañaProveedores =
+  | 'facturas'
+  | 'ordenes'
+  | 'pronostico'
+  | 'comparador'
+  | 'directorio'
+  | 'vencimientos';
 
 function isComparadorRoutePath(pathname: string): boolean {
   const norm = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
@@ -158,10 +170,21 @@ export function ProveedoresPage() {
     combos: combosCatalogo,
   });
 
+  const pronosticoDemanda = usePronosticoDemanda({
+    insumos,
+    proveedores,
+    productos: productosCatalogo,
+    combos: combosCatalogo,
+    comparativasPrecios: comparativasPorInsumo,
+    movimientosKardex,
+    enabled: true,
+  });
+
   const [pestañaActiva, setPestañaActiva] = useState<PestañaProveedores>(() => {
     const tabParam = searchParams.get('tab');
     if (
       tabParam === 'ordenes' ||
+      tabParam === 'pronostico' ||
       tabParam === 'comparador' ||
       tabParam === 'directorio' ||
       tabParam === 'vencimientos'
@@ -178,6 +201,7 @@ export function ProveedoresPage() {
     const tabParam = searchParams.get('tab');
     if (
       tabParam === 'ordenes' ||
+      tabParam === 'pronostico' ||
       tabParam === 'comparador' ||
       tabParam === 'directorio' ||
       tabParam === 'vencimientos' ||
@@ -320,6 +344,36 @@ export function ProveedoresPage() {
     setModalNuevaOrdenAbierto(true);
   };
 
+  const handleCrearOrdenDirectaPronostico = async (grupo: GrupoOrdenCompraPronostico) => {
+    if (!grupo.proveedorId) {
+      createToast('Asigna un proveedor del directorio antes de generar la orden.', 'error');
+      return;
+    }
+    const itemsOrden = convertirGrupoPronosticoAItemsOrden(grupo.items);
+    if (itemsOrden.length === 0) return;
+
+    try {
+      await crearOrdenCompraAction({
+        numeroOrden: numeroOrdenSugerido,
+        proveedorId: grupo.proveedorId,
+        proveedorNombre: grupo.proveedorNombre,
+        proveedorTelefono: grupo.proveedorTelefono || '',
+        estado: 'borrador',
+        items: itemsOrden,
+        notas: `Generada desde Pronóstico de Demanda (${pronosticoDemanda.horizonteDias}d, margen +${pronosticoDemanda.margenSeguridadPct}%)`,
+        responsable: responsableUsuario,
+      });
+      createToast(
+        `Orden ${numeroOrdenSugerido} creada para ${grupo.proveedorNombre}.`,
+        'success'
+      );
+      setPestañaActiva('ordenes');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error al crear la orden de compra';
+      createToast(msg, 'error');
+    }
+  };
+
   const handlePedirMejorProveedor = (
     comp: ComparativaInsumoProveedores,
     oferta: OfertaProveedorInsumo
@@ -416,6 +470,34 @@ export function ProveedoresPage() {
           onRecibirOrden={handleRecibirOrden}
           onMarcarEnviada={marcarOrdenEnviadaAction}
           onCancelarOrden={handleCancelarOrden}
+        />
+      );
+    }
+
+    if (pestañaActiva === 'pronostico') {
+      return (
+        <PronosticoDemandaView
+          pronostico={pronosticoDemanda.pronostico}
+          insumos={insumos}
+          proveedores={proveedores}
+          horizonteDias={pronosticoDemanda.horizonteDias}
+          onCambiarHorizonte={pronosticoDemanda.setHorizonteDias}
+          margenSeguridadPct={pronosticoDemanda.margenSeguridadPct}
+          onCambiarMargenSeguridad={pronosticoDemanda.setMargenSeguridadPct}
+          incluirEmpaques={pronosticoDemanda.incluirEmpaques}
+          onToggleIncluirEmpaques={pronosticoDemanda.setIncluirEmpaques}
+          diaSeleccionadoIndex={pronosticoDemanda.diaSeleccionadoIndex}
+          onSeleccionarDia={pronosticoDemanda.setDiaSeleccionadoIndex}
+          urlWhatsApp={pronosticoDemanda.urlWhatsApp}
+          onExportarCsv={() => pronosticoDemanda.exportarCsv(negocioNombre)}
+          onAbrirNuevaOrden={(prov, items) => handleAbrirNuevaOrden(prov, items)}
+          onCrearOrdenDirecta={handleCrearOrdenDirectaPronostico}
+          loading={pronosticoDemanda.loading}
+          error={pronosticoDemanda.error}
+          onReintentar={() => {
+            void pronosticoDemanda.refresh();
+          }}
+          nombreNegocio={negocioNombre}
         />
       );
     }
@@ -735,6 +817,24 @@ export function ProveedoresPage() {
 
           <button
             type="button"
+            onClick={() => setPestañaActiva('pronostico')}
+            className={`h-11 px-4 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+              pestañaActiva === 'pronostico'
+                ? 'border-gold-400 text-gold-400 bg-gold-400/5'
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            <CalendarRange className="w-4 h-4" />
+            <span>Pronóstico &amp; Mercado</span>
+            {pronosticoDemanda.pronostico.resumen.insumosConDeficitCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[11px] font-bold">
+                {pronosticoDemanda.pronostico.resumen.insumosConDeficitCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setPestañaActiva('comparador')}
             className={`h-11 px-4 text-xs sm:text-sm font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
               pestañaActiva === 'comparador'
@@ -780,7 +880,7 @@ export function ProveedoresPage() {
       </div>
 
       {/* Barra de Filtros y Búsqueda */}
-      {pestañaActiva !== 'comparador' && (
+      {pestañaActiva !== 'comparador' && pestañaActiva !== 'pronostico' && (
       <div className="p-4 rounded-xl bg-neutral-900 border border-neutral-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         {/* Campo de Búsqueda */}
         <div className="relative flex-1">

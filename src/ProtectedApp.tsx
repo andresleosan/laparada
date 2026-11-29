@@ -165,6 +165,9 @@ function ProtectedLayout() {
             <Route path="/lotes" element={isAdmin ? <InventarioPage /> : <Navigate to="/admin" replace />} />
             <Route path="/vencimientos" element={isAdmin ? <InventarioPage /> : <Navigate to="/admin" replace />} />
             <Route path="/peps" element={isAdmin ? <InventarioPage /> : <Navigate to="/admin" replace />} />
+            <Route path="/pronostico" element={isAdmin ? <InventarioPage /> : <Navigate to="/admin" replace />} />
+            <Route path="/planificacion" element={isAdmin ? <InventarioPage /> : <Navigate to="/admin" replace />} />
+            <Route path="/lista-mercado" element={isAdmin ? <InventarioPage /> : <Navigate to="/admin" replace />} />
             <Route path="/gastos" element={<GastosPage />} />
             <Route path="/proveedores" element={isAdmin ? <ProveedoresPage /> : <Navigate to="/admin" replace />} />
             <Route path="/comparador-precios" element={isAdmin ? <ProveedoresPage /> : <Navigate to="/admin" replace />} />

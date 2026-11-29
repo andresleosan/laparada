@@ -197,6 +197,9 @@ describe('adminNavigation', () => {
     expect(isAdminRouteActive('/lotes', '/inventario')).toBe(true);
     expect(isAdminRouteActive('/vencimientos', '/inventario')).toBe(true);
     expect(isAdminRouteActive('/peps', '/inventario')).toBe(true);
+    expect(isAdminRouteActive('/pronostico', '/inventario')).toBe(true);
+    expect(isAdminRouteActive('/planificacion', '/inventario')).toBe(true);
+    expect(isAdminRouteActive('/lista-mercado', '/inventario')).toBe(true);
   });
 
   it('reconoce el módulo de Cotizaciones y Catering con sus alias /catering y /eventos en Operación', () => {

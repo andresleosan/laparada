@@ -23,6 +23,7 @@ import { AlertaUmbralMermasCard } from '@/components/reportes/AlertaUmbralMermas
 import { TopInsumosCostoCard } from '@/components/reportes/TopInsumosCostoCard';
 import { AnaliticaTandasReporteCard } from '@/components/reportes/AnaliticaTandasReporteCard';
 import { AnaliticaTiemposServicioCard } from '@/components/reportes/AnaliticaTiemposServicioCard';
+import { PronosticoDemandaReporteCard } from '@/components/reportes/PronosticoDemandaReporteCard';
 import { ResumenTributarioReporteCard } from '@/components/contabilidad/ResumenTributarioReporteCard';
 import { CentroMetasPresupuestoCard } from '@/components/reportes/CentroMetasPresupuestoCard';
 import { ConfigurarMetasPresupuestoModal } from '@/components/reportes/ConfigurarMetasPresupuestoModal';
@@ -55,6 +56,7 @@ export function ReportesPage() {
     estadoResultados,
     analiticaTandas,
     analiticaTiemposServicio,
+    pronosticoDemanda,
     tipoPeriodo,
     rangoPeriodo,
     loading,
@@ -63,6 +65,7 @@ export function ReportesPage() {
     exportarPLCSV,
     exportarTandasCSV,
     exportarTiemposServicioCSV,
+    exportarPronosticoCSV,
     refresh,
   } = useReportes();
 
@@ -107,8 +110,13 @@ export function ReportesPage() {
     const debeEnfocarTiempos =
       location.hash === '#tiempos-servicio' ||
       ['/tiempos-servicio', '/horas-pico', '/rendimiento-cocina'].includes(location.pathname);
-    if (debeEnfocarTiempos && typeof document !== 'undefined') {
-      const target = document.getElementById('tiempos-servicio');
+    const targetId = debeEnfocarTiempos
+      ? 'tiempos-servicio'
+      : location.hash === '#pronostico-demanda'
+        ? 'pronostico-demanda'
+        : null;
+    if (targetId && typeof document !== 'undefined') {
+      const target = document.getElementById(targetId);
       if (target && typeof target.scrollIntoView === 'function') {
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -413,6 +421,13 @@ export function ReportesPage() {
           analitica={analiticaTiemposServicio}
           nombreNegocio={negocioActual.nombre || 'La Parada'}
           onExportarCsv={exportarTiemposServicioCSV}
+        />
+
+        {/* Pronóstico de Demanda Semanal & Sugerencias de Compra de Insumos */}
+        <PronosticoDemandaReporteCard
+          pronostico={pronosticoDemanda}
+          nombreNegocio={negocioActual.nombre || 'La Parada'}
+          onExportarCsv={exportarPronosticoCSV}
         />
 
         {/* Historial de Cierres de Caja */}

@@ -4,11 +4,14 @@ import { useInRouterContext, useLocation, useSearchParams } from 'react-router-d
 import type {
   CategoriaEmpaque,
   Combo,
+  GrupoOrdenCompraPronostico,
   GuardarSubRecetaInput,
   Insumo,
+  ItemOrdenCompra,
   LoteEvaluadoSanitario,
   ModoRegistroMerma,
   Producto,
+  Proveedor,
   RegistrarMermaOperativaInput,
   RegistrarProduccionLoteInput,
   ResultadoMermaOperativa,
@@ -18,8 +21,10 @@ import { useInventario } from '@/hooks/useInventario';
 import { useKardex } from '@/hooks/useKardex';
 import { useLotesInventario } from '@/hooks/useLotesInventario';
 import { usePreciosProveedores } from '@/hooks/usePreciosProveedores';
+import { usePronosticoDemanda } from '@/hooks/usePronosticoDemanda';
 import { useNegocio } from '@/context/NegocioContext';
 import { getCombos, getProductos } from '@/services/productosService';
+import { crearOrdenCompra, getOrdenesCompra } from '@/services/proveedoresService';
 import { Timestamp } from 'firebase/firestore';
 
 import { Button } from '@/components/ui/Button';
@@ -37,20 +42,28 @@ import { KardexMovimientosView } from '@/components/inventario/KardexMovimientos
 import { LotesVencimientoView } from '@/components/inventario/LotesVencimientoView';
 import { ProduccionCocinaView } from '@/components/inventario/ProduccionCocinaView';
 import { ProducirLoteModal } from '@/components/inventario/ProducirLoteModal';
+import { PronosticoDemandaView } from '@/components/inventario/PronosticoDemandaView';
 import { RegistrarLoteModal } from '@/components/inventario/RegistrarLoteModal';
 import { RegistrarMermaOperativaModal } from '@/components/inventario/RegistrarMermaOperativaModal';
 import { SubRecetaFormModal } from '@/components/inventario/SubRecetaFormModal';
 import { DetalleHistoricoPrecioModal } from '@/components/proveedores/DetalleHistoricoPrecioModal';
+import { NuevaOrdenCompraModal } from '@/components/proveedores/NuevaOrdenCompraModal';
 import { determinarTipoMovimiento } from '@/utils/kardexInventarioUtils';
 import {
   formatearFechaVencimientoCorta,
   SEMAFORO_SANITARIO_META,
 } from '@/utils/lotesInventarioUtils';
+import {
+  generarNumeroOrdenCompra,
+  generarSugerenciasReabastecimiento,
+} from '@/utils/ordenesCompraYConteoUtils';
+import { convertirGrupoPronosticoAItemsOrden } from '@/utils/pronosticoDemandaUtils';
 import { formatCOP } from '@/utils/formatCOP';
 import {
   AlertTriangle,
   BookOpen,
   CalendarClock,
+  CalendarRange,
   CheckCircle2,
   ChefHat,
   ClipboardCheck,
@@ -86,7 +99,14 @@ import {
   filtrarInsumosEmpaque,
 } from '@/utils/empaquesUtils';
 
-type TabType = 'insumos' | 'kardex' | 'bajo-stock' | 'produccion' | 'mermas' | 'lotes';
+type TabType =
+  | 'insumos'
+  | 'kardex'
+  | 'bajo-stock'
+  | 'produccion'
+  | 'mermas'
+  | 'lotes'
+  | 'pronostico';
 
 function isProductionRoutePath(pathname: string): boolean {
   const normalized = pathname.endsWith('/') && pathname.length > 1
@@ -109,6 +129,17 @@ function isLotesRoutePath(pathname: string): boolean {
   return normalized === '/lotes' || normalized === '/vencimientos' || normalized === '/peps';
 }
 
+function isPronosticoRoutePath(pathname: string): boolean {
+  const normalized = pathname.endsWith('/') && pathname.length > 1
+    ? pathname.slice(0, -1)
+    : pathname;
+  return (
+    normalized === '/pronostico' ||
+    normalized === '/planificacion' ||
+    normalized === '/lista-mercado'
+  );
+}
+
 function RouterTabSync({ onTabParam }: { onTabParam: (tab: TabType) => void }) {
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -120,7 +151,8 @@ function RouterTabSync({ onTabParam }: { onTabParam: (tab: TabType) => void }) {
       param === 'bajo-stock' ||
       param === 'produccion' ||
       param === 'mermas' ||
-      param === 'lotes'
+      param === 'lotes' ||
+      param === 'pronostico'
     ) {
       onTabParam(param);
       return;
@@ -135,6 +167,10 @@ function RouterTabSync({ onTabParam }: { onTabParam: (tab: TabType) => void }) {
     }
     if (isLotesRoutePath(location.pathname)) {
       onTabParam('lotes');
+      return;
+    }
+    if (isPronosticoRoutePath(location.pathname)) {
+      onTabParam('pronostico');
     }
   }, [searchParams, location.pathname, onTabParam]);
   return null;
@@ -169,7 +205,8 @@ export function InventarioPage() {
         param === 'bajo-stock' ||
         param === 'produccion' ||
         param === 'mermas' ||
-        param === 'lotes'
+        param === 'lotes' ||
+        param === 'pronostico'
       ) {
         return param;
       }
@@ -181,6 +218,9 @@ export function InventarioPage() {
       }
       if (isLotesRoutePath(window.location.pathname)) {
         return 'lotes';
+      }
+      if (isPronosticoRoutePath(window.location.pathname)) {
+        return 'pronostico';
       }
     }
     return 'insumos';
@@ -323,6 +363,67 @@ export function InventarioPage() {
         : null,
     [insumoPreciosModalId, comparativasPorInsumo]
   );
+
+  const pronosticoDemanda = usePronosticoDemanda({
+    insumos,
+    productos: productosCatalogo,
+    combos: combosCatalogo,
+    comparativasPrecios: comparativasPorInsumo,
+    movimientosKardex: movimientos,
+    enabled: true,
+  });
+
+  const [ordenPronosticoModal, setOrdenPronosticoModal] = useState<{
+    isOpen: boolean;
+    proveedor: Proveedor | null;
+    items: ItemOrdenCompra[] | null;
+  }>({
+    isOpen: false,
+    proveedor: null,
+    items: null,
+  });
+
+  const sugerenciasStockBajo = useMemo(
+    () =>
+      generarSugerenciasReabastecimiento(
+        insumos,
+        pronosticoDemanda.proveedoresDisponibles,
+        movimientos
+      ),
+    [insumos, pronosticoDemanda.proveedoresDisponibles, movimientos]
+  );
+
+  const handleCrearOrdenDirectaPronostico = async (grupo: GrupoOrdenCompraPronostico) => {
+    if (!grupo.proveedorId) {
+      createToast('Asigna primero un proveedor del catálogo para emitir la orden.', 'error');
+      return;
+    }
+    const itemsOrden = convertirGrupoPronosticoAItemsOrden(grupo.items);
+    if (itemsOrden.length === 0) return;
+
+    try {
+      const ordenesExistentes = await getOrdenesCompra(negocioId).catch(() => []);
+      const numeroOrden = generarNumeroOrdenCompra(ordenesExistentes.length);
+      await crearOrdenCompra({
+        negocioId,
+        numeroOrden,
+        proveedorId: grupo.proveedorId,
+        proveedorNombre: grupo.proveedorNombre,
+        proveedorTelefono: grupo.proveedorTelefono || '',
+        estado: 'borrador',
+        items: itemsOrden,
+        notas: `Generada desde Pronóstico de Demanda (${pronosticoDemanda.horizonteDias}d, margen +${pronosticoDemanda.margenSeguridadPct}%)`,
+        responsable: responsableUsuario,
+      });
+      createToast(
+        `Orden ${numeroOrden} creada para ${grupo.proveedorNombre}. Revisa Proveedores > Órdenes de Compra.`,
+        'success'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo crear la orden de compra';
+      createToast(msg, 'error');
+    }
+  };
 
   const lotesEnRiesgoCount =
     resumenSanitario.vencidosCount +
@@ -901,10 +1002,61 @@ export function InventarioPage() {
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('pronostico')}
+            aria-selected={tab === 'pronostico'}
+            className={`flex items-center gap-1.5 px-4 py-2 font-semibold transition-colors whitespace-nowrap min-h-[44px] ${
+              tab === 'pronostico'
+                ? 'border-b-2 border-gold-400 text-gold-400'
+                : 'border-b-2 border-transparent text-neutral-400 hover:text-white'
+            }`}
+          >
+            <CalendarRange className="h-4 w-4" aria-hidden="true" /> Pronóstico &amp; Compras
+            {pronosticoDemanda.pronostico.resumen.insumosConDeficitCount > 0 && (
+              <span className="ml-1 rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 text-[10px] font-bold text-amber-300">
+                {pronosticoDemanda.pronostico.resumen.insumosConDeficitCount}
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Contenido según pestaña */}
-        {tab === 'lotes' ? (
+        {tab === 'pronostico' ? (
+          <PronosticoDemandaView
+            pronostico={pronosticoDemanda.pronostico}
+            insumos={insumos}
+            proveedores={pronosticoDemanda.proveedoresDisponibles}
+            horizonteDias={pronosticoDemanda.horizonteDias}
+            onCambiarHorizonte={pronosticoDemanda.setHorizonteDias}
+            margenSeguridadPct={pronosticoDemanda.margenSeguridadPct}
+            onCambiarMargenSeguridad={pronosticoDemanda.setMargenSeguridadPct}
+            incluirEmpaques={pronosticoDemanda.incluirEmpaques}
+            onToggleIncluirEmpaques={pronosticoDemanda.setIncluirEmpaques}
+            diaSeleccionadoIndex={pronosticoDemanda.diaSeleccionadoIndex}
+            onSeleccionarDia={pronosticoDemanda.setDiaSeleccionadoIndex}
+            urlWhatsApp={pronosticoDemanda.urlWhatsApp}
+            onExportarCsv={() => pronosticoDemanda.exportarCsv(negocioNombre)}
+            onAbrirProducirSubReceta={(sub) =>
+              setProducirLoteModal({ isOpen: true, subReceta: sub })
+            }
+            onAbrirNuevaOrden={(proveedor, items) =>
+              setOrdenPronosticoModal({
+                isOpen: true,
+                proveedor: proveedor || null,
+                items: items || null,
+              })
+            }
+            onCrearOrdenDirecta={handleCrearOrdenDirectaPronostico}
+            loading={pronosticoDemanda.loading}
+            error={pronosticoDemanda.error}
+            onReintentar={() => {
+              void pronosticoDemanda.refresh();
+            }}
+            nombreNegocio={negocioNombre}
+          />
+        ) : tab === 'lotes' ? (
           <LotesVencimientoView
             lotes={lotesInventario}
             lotesFiltrados={lotesFiltradosInventario}
@@ -1345,6 +1497,30 @@ export function InventarioPage() {
           isOpen={Boolean(comparativaInsumoModal)}
           onClose={() => setInsumoPreciosModalId(null)}
           comparativa={comparativaInsumoModal}
+        />
+
+        {/* Modal de Orden de Compra desde Pronóstico de Demanda */}
+        <NuevaOrdenCompraModal
+          isOpen={ordenPronosticoModal.isOpen}
+          onClose={() =>
+            setOrdenPronosticoModal({ isOpen: false, proveedor: null, items: null })
+          }
+          onSubmit={async (data) => {
+            const id = await crearOrdenCompra({
+              ...data,
+              negocioId,
+              responsable: data.responsable || responsableUsuario,
+            });
+            createToast('Orden de compra emitida correctamente.', 'success');
+            return id;
+          }}
+          proveedores={pronosticoDemanda.proveedoresDisponibles.filter((p) => p.activo)}
+          insumos={insumos}
+          sugerencias={sugerenciasStockBajo}
+          numeroOrdenSugerido={generarNumeroOrdenCompra(0)}
+          proveedorPreseleccionado={ordenPronosticoModal.proveedor}
+          itemsPreseleccionados={ordenPronosticoModal.items}
+          nombreNegocio={negocioNombre}
         />
       </div>
     </div>

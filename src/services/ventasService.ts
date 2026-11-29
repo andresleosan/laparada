@@ -481,3 +481,31 @@ export async function getVentasRecientes(
   }
 }
 
+/**
+ * Consulta el historial de ventas de los últimos N días calendario acotado estrictamente por negocioId.
+ * Utiliza el índice compuesto existente (negocioId ASC, fecha DESC).
+ */
+export async function getVentasUltimosDias(
+  negocioId: string,
+  dias: number = 56
+): Promise<Venta[]> {
+  const tenantId = requireTenantId(negocioId);
+  const diasSeguros = Math.max(1, Math.min(180, Math.round(Number(dias) || 56)));
+  const inicio = new Date();
+  inicio.setDate(inicio.getDate() - diasSeguros);
+  inicio.setHours(0, 0, 0, 0);
+
+  const q = query(
+    collection(db, 'ventas'),
+    where('negocioId', '==', tenantId),
+    where('fecha', '>=', Timestamp.fromDate(inicio)),
+    orderBy('fecha', 'desc')
+  );
+
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({
+    ...d.data(),
+    id: d.id,
+  })) as Venta[];
+}
+

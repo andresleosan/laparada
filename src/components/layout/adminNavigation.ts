@@ -264,10 +264,10 @@ const navigationGroups: AdminNavigationGroup[] = [
         path: '/inventario',
         title: 'Inventario',
         shortTitle: 'Inventario',
-        description: 'Existencias, Kardex, lotes PEPS, vencimientos, sub-recetas y mermas.',
+        description: 'Existencias, Kardex, lotes PEPS, pronóstico semanal, sub-recetas y mermas.',
         section: 'Gestión',
         icon: Boxes,
-        aliases: ['/bodega', '/produccion-cocina', '/sub-recetas', '/mermas', '/desperdicios', '/lotes', '/vencimientos', '/peps'],
+        aliases: ['/bodega', '/produccion-cocina', '/sub-recetas', '/mermas', '/desperdicios', '/lotes', '/vencimientos', '/peps', '/pronostico', '/planificacion', '/lista-mercado'],
         access: 'admin',
       },
       {

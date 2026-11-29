@@ -931,6 +931,139 @@ service cloud.firestore {
       allow delete: if canAdminDeleteTenantDocument();
     }
 
+    // Configuración de Tablero TV / Menú Digital para Pantallas
+    function isValidConfiguracionTableroTv(negocioId) {
+      return hasTenant(request.resource.data)
+        && request.resource.data.negocioId == negocioId
+        && isTenantAdmin(negocioId)
+        && !request.resource.data.keys().hasAny(['id'])
+        && request.resource.data.keys().hasOnly([
+          'negocioId',
+          'activo',
+          'orientacion',
+          'tema',
+          'densidad',
+          'rotacionAutomatica',
+          'intervaloRotacionSeg',
+          'mostrarFotos',
+          'mostrarDescripciones',
+          'mostrarCombos',
+          'mostrarEspecialesDelDia',
+          'mostrarHappyHour',
+          'mostrarAlergenos',
+          'modoControl86',
+          'mostrarUltimasPorciones',
+          'mostrarReloj',
+          'mostrarQrAutopedido',
+          'destinoQr',
+          'qrUrlPersonalizada',
+          'qrTitulo',
+          'qrSubtitulo',
+          'tituloHeader',
+          'subtituloHeader',
+          'mensajeCintillo',
+          'categoriasIncluidas',
+          'actualizadoPor',
+          'actualizadoEnIso'
+        ])
+        && request.resource.data.keys().hasAll([
+          'negocioId',
+          'activo',
+          'orientacion',
+          'tema',
+          'densidad',
+          'rotacionAutomatica',
+          'intervaloRotacionSeg',
+          'mostrarFotos',
+          'mostrarDescripciones',
+          'mostrarCombos',
+          'mostrarEspecialesDelDia',
+          'mostrarHappyHour',
+          'mostrarAlergenos',
+          'modoControl86',
+          'mostrarUltimasPorciones',
+          'mostrarReloj',
+          'mostrarQrAutopedido',
+          'destinoQr',
+          'qrTitulo',
+          'qrSubtitulo',
+          'categoriasIncluidas'
+        ])
+        && request.resource.data.activo is bool
+        && request.resource.data.orientacion in ['horizontal_16_9', 'vertical_9_16']
+        && request.resource.data.tema in ['gourmet_oscuro', 'brasa_calida', 'oro_editorial']
+        && request.resource.data.densidad in ['compacto', 'equilibrado', 'grande']
+        && request.resource.data.rotacionAutomatica is bool
+        && request.resource.data.intervaloRotacionSeg is int
+        && request.resource.data.intervaloRotacionSeg >= 5
+        && request.resource.data.intervaloRotacionSeg <= 120
+        && request.resource.data.mostrarFotos is bool
+        && request.resource.data.mostrarDescripciones is bool
+        && request.resource.data.mostrarCombos is bool
+        && request.resource.data.mostrarEspecialesDelDia is bool
+        && request.resource.data.mostrarHappyHour is bool
+        && request.resource.data.mostrarAlergenos is bool
+        && request.resource.data.modoControl86 in ['ocultar', 'mostrar_agotado']
+        && request.resource.data.mostrarUltimasPorciones is bool
+        && request.resource.data.mostrarReloj is bool
+        && request.resource.data.mostrarQrAutopedido is bool
+        && request.resource.data.destinoQr in ['tienda', 'whatsapp', 'personalizado']
+        && request.resource.data.qrTitulo is string
+        && request.resource.data.qrTitulo.size() <= 60
+        && request.resource.data.qrSubtitulo is string
+        && request.resource.data.qrSubtitulo.size() <= 100
+        && request.resource.data.categoriasIncluidas is list
+        && request.resource.data.categoriasIncluidas.size() <= 40
+        && (
+          !('qrUrlPersonalizada' in request.resource.data)
+          || (
+            request.resource.data.qrUrlPersonalizada is string
+            && request.resource.data.qrUrlPersonalizada.size() <= 300
+          )
+        )
+        && (
+          !('tituloHeader' in request.resource.data)
+          || (
+            request.resource.data.tituloHeader is string
+            && request.resource.data.tituloHeader.size() <= 80
+          )
+        )
+        && (
+          !('subtituloHeader' in request.resource.data)
+          || (
+            request.resource.data.subtituloHeader is string
+            && request.resource.data.subtituloHeader.size() <= 120
+          )
+        )
+        && (
+          !('mensajeCintillo' in request.resource.data)
+          || (
+            request.resource.data.mensajeCintillo is string
+            && request.resource.data.mensajeCintillo.size() <= 220
+          )
+        )
+        && (
+          !('actualizadoPor' in request.resource.data)
+          || (
+            request.resource.data.actualizadoPor is string
+            && request.resource.data.actualizadoPor.size() <= 120
+          )
+        )
+        && (
+          !('actualizadoEnIso' in request.resource.data)
+          || (
+            request.resource.data.actualizadoEnIso is string
+            && request.resource.data.actualizadoEnIso.size() <= 40
+          )
+        );
+    }
+
+    match /configuraciones_tablero_tv/{negocioId} {
+      allow read: if tenantIsActive(negocioId) || isTenantMember(negocioId);
+      allow create, update: if isValidConfiguracionTableroTv(negocioId);
+      allow delete: if canAdminDeleteTenantDocument();
+    }
+
     // ===============================================================
     // Bitácora Sanitaria BPM (Resolución 2674 INVIMA)
     // ===============================================================

@@ -7,6 +7,7 @@ import { LandingTiendaPage } from '@/pages/LandingTiendaPage';
 const RastreoPedidoPage = lazy(() => import('@/pages/RastreoPedidoPage'));
 const EncuestaSatisfaccionPage = lazy(() => import('@/pages/EncuestaSatisfaccionPage'));
 const MenuMesaPage = lazy(() => import('@/pages/MenuMesaPage'));
+const TableroMenuTvPage = lazy(() => import('@/pages/TableroMenuTvPage'));
 const ProtectedApp = lazy(() => import('@/ProtectedApp'));
 
 function LoadingSpinner() {
@@ -69,6 +70,38 @@ function AppRouter() {
         element={
           <Suspense fallback={<LoadingSpinner />}>
             <MenuMesaPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/tv"
+        element={
+          <Suspense fallback={<LoadingSpinner />}>
+            <TableroMenuTvPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/tv/:slug"
+        element={
+          <Suspense fallback={<LoadingSpinner />}>
+            <TableroMenuTvPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/pantalla-menu"
+        element={
+          <Suspense fallback={<LoadingSpinner />}>
+            <TableroMenuTvPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/pantalla-menu/:slug"
+        element={
+          <Suspense fallback={<LoadingSpinner />}>
+            <TableroMenuTvPage />
           </Suspense>
         }
       />

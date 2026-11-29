@@ -65,6 +65,7 @@ export * from './reclamo';
 export * from './preciosProveedores';
 export * from './tiemposServicio';
 export * from './pronosticoDemanda';
+export * from './tableroTv';
 
 /**
  * Origen de la venta: punto físico (POS), WhatsApp, Tienda Web o Kiosco de Autoservicio

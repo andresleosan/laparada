@@ -320,7 +320,7 @@ describe('adminNavigation', () => {
     expect(isAdminRouteActive('/precios-proveedores', '/proveedores')).toBe(true);
   });
 
-  it('reconoce Control 86 y Especiales del Día como alias administrativos de /productos', () => {
+  it('reconoce Control 86, Especiales del Día y Tablero TV como alias administrativos de /productos', () => {
     expect(getAdminRouteMeta('/control-86')).toMatchObject({
       path: '/productos',
       section: 'Gestión',
@@ -331,8 +331,20 @@ describe('adminNavigation', () => {
       section: 'Gestión',
       access: 'admin',
     });
+    expect(getAdminRouteMeta('/tablero-tv')).toMatchObject({
+      path: '/productos',
+      section: 'Gestión',
+      access: 'admin',
+    });
+    expect(getAdminRouteMeta('/menu-tv')).toMatchObject({
+      path: '/productos',
+      section: 'Gestión',
+      access: 'admin',
+    });
     expect(isAdminRouteActive('/control-86', '/productos')).toBe(true);
     expect(isAdminRouteActive('/especiales', '/productos')).toBe(true);
+    expect(isAdminRouteActive('/tablero-tv', '/productos')).toBe(true);
+    expect(isAdminRouteActive('/menu-tv', '/productos')).toBe(true);
   });
 
   it('reconoce los alias de tiempos de servicio, horas pico y rendimiento de cocina en Reportes', () => {

@@ -1959,4 +1959,59 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant de Histórico 
       })
     );
   });
+
+  it('protege /configuraciones_tablero_tv permitiendo lectura pública a tenant activo y escritura solo a admin del tenant', async () => {
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    const adminADb = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
+    const cajeroADb = testEnv.authenticatedContext('cajero-a', { email: 'cajero-a@example.com' }).firestore();
+    const adminBDb = testEnv.authenticatedContext('admin-b', { email: 'admin-b@example.com' }).firestore();
+
+    const validPayload = {
+      negocioId: 'tenantA',
+      activo: true,
+      orientacion: 'horizontal_16_9',
+      tema: 'gourmet_oscuro',
+      densidad: 'equilibrado',
+      rotacionAutomatica: true,
+      intervaloRotacionSeg: 12,
+      mostrarFotos: true,
+      mostrarDescripciones: true,
+      mostrarCombos: true,
+      mostrarEspecialesDelDia: true,
+      mostrarHappyHour: true,
+      mostrarAlergenos: true,
+      modoControl86: 'mostrar_agotado',
+      mostrarUltimasPorciones: true,
+      mostrarReloj: true,
+      mostrarQrAutopedido: true,
+      destinoQr: 'tienda',
+      qrTitulo: 'Pide desde tu celular',
+      qrSubtitulo: 'Escanea para ver carta y ordenar',
+      categoriasIncluidas: ['Tequeños'],
+    };
+
+    // Admin del tenant puede crear y actualizar configuración válida
+    await assertSucceeds(setDoc(doc(adminADb, 'configuraciones_tablero_tv', 'tenantA'), validPayload));
+
+    // Pantalla TV pública (sin auth) puede leer la configuración del tenant activo
+    await assertSucceeds(getDoc(doc(anonDb, 'configuraciones_tablero_tv', 'tenantA')));
+
+    // Cajero y admin de otro tenant no pueden escribir
+    await assertFails(setDoc(doc(cajeroADb, 'configuraciones_tablero_tv', 'tenantA'), validPayload));
+    await assertFails(setDoc(doc(adminBDb, 'configuraciones_tablero_tv', 'tenantA'), validPayload));
+
+    // Bloquea intervalo fuera de rango, id embebido o campos inválidos
+    await assertFails(
+      setDoc(doc(adminADb, 'configuraciones_tablero_tv', 'tenantA'), {
+        ...validPayload,
+        intervaloRotacionSeg: 999,
+      })
+    );
+    await assertFails(
+      setDoc(doc(adminADb, 'configuraciones_tablero_tv', 'tenantA'), {
+        ...validPayload,
+        id: 'tenantA',
+      })
+    );
+  });
 });

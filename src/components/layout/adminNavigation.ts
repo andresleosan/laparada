@@ -254,10 +254,10 @@ const navigationGroups: AdminNavigationGroup[] = [
         path: '/productos',
         title: 'Productos y combos',
         shortTitle: 'Productos',
-        description: 'Administra catálogo, precios, Control 86 y especiales del día.',
+        description: 'Administra catálogo, precios, Control 86, especiales y Tablero TV.',
         section: 'Gestión',
         icon: ShoppingBag,
-        aliases: ['/control-86', '/especiales'],
+        aliases: ['/control-86', '/especiales', '/tablero-tv', '/menu-tv'],
         access: 'admin',
       },
       {

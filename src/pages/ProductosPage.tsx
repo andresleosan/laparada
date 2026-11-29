@@ -37,6 +37,7 @@ import {
   BadgeEspecialDelDia,
   Control86Board,
 } from '@/components/control86';
+import { TableroTvConfigPanel } from '@/components/tableroTv';
 import {
   calcularResumenTablero86,
   evaluarDisponibilidadItem86,
@@ -59,6 +60,7 @@ import {
   Tag,
   Target,
   Trash2,
+  Tv,
 } from 'lucide-react';
 import { esComboPersonalizable } from '@/utils/combosPersonalizablesUtils';
 import {
@@ -77,7 +79,7 @@ import {
 import { useNegocio } from '@/context/NegocioContext';
 import { useCategorias } from '@/hooks/useCategorias';
 
-type TabType = 'productos' | 'combos' | 'control86';
+type TabType = 'productos' | 'combos' | 'control86' | 'tableroTv';
 
 function Control86TabPanel() {
   const { negocioActual } = useNegocio();
@@ -168,7 +170,7 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
   const [tab, setTab] = useState<TabType>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('tab');
-      if (param === 'control86' || param === 'combos' || param === 'productos') {
+      if (param === 'control86' || param === 'combos' || param === 'productos' || param === 'tableroTv') {
         return param;
       }
     }
@@ -449,19 +451,19 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
           <div className="flex flex-wrap items-center gap-2">
             <Button
               onClick={() => {
-                if (tab === 'productos') {
-                  setEditingProducto(null);
-                  setProductoFormOpen(true);
-                } else {
+                if (tab === 'combos') {
                   setEditingCombo(null);
                   setComboFormOpen(true);
+                } else {
+                  setEditingProducto(null);
+                  setProductoFormOpen(true);
                 }
               }}
               variant="primary"
               className="flex min-h-[44px] items-center gap-2 text-xs font-bold bg-amber-500 text-neutral-950 hover:bg-amber-400 shadow-md"
             >
               <Plus size={15} aria-hidden="true" />
-              <span>{tab === 'productos' ? 'Crear Producto' : 'Crear Combo'}</span>
+              <span>{tab === 'combos' ? 'Crear Combo' : 'Crear Producto'}</span>
             </Button>
 
             <Button
@@ -495,6 +497,15 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                   {resumen86.totalEn86}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('tableroTv')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#C9A84C]/40 bg-[#C9A84C]/10 px-3 py-2 text-xs font-bold text-[#E5C158] hover:bg-[#C9A84C]/20 transition-colors"
+            >
+              <Tv size={15} aria-hidden="true" />
+              <span>Tablero TV</span>
             </button>
           </div>
         </div>
@@ -577,6 +588,18 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('tableroTv')}
+              aria-pressed={tab === 'tableroTv'}
+              className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+                tab === 'tableroTv'
+                  ? 'bg-[#C9A84C]/20 text-[#E5C158] border border-[#C9A84C]/40 shadow-sm'
+                  : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
+              }`}
+            >
+              <Tv className="h-3.5 w-3.5" aria-hidden="true" /> Tablero TV (16:9 / 9:16)
+            </button>
           </div>
         </div>
 
@@ -642,6 +665,13 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
           </div>
         ) : tab === 'control86' ? (
           <Control86TabPanel />
+        ) : tab === 'tableroTv' ? (
+          <TableroTvConfigPanel
+            productos={productos}
+            combos={combosFiltered}
+            categorias={categoriasDB}
+            ahora={ahora}
+          />
         ) : tab === 'productos' ? (
           // Productos
           <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">

@@ -96,6 +96,10 @@ describe('frontera multi-tenant', () => {
     expect(read('src/services/botConfigService.ts')).toContain(
       "doc(db, 'configuracion', tenantId)"
     );
+    expect(read('src/services/tableroTvService.ts')).toContain('requireTenantId');
+    expect(read('src/services/tableroTvService.ts')).toContain(
+      'doc(db, COLECCION_CONFIGURACIONES_TABLERO_TV, tenantId)'
+    );
     expect(read('src/services/ventasService.ts')).toContain('negocioId: tenantId');
     expect(read('src/services/ventasService.ts')).not.toContain('getDownloadURL');
     expect(read('src/services/ventasService.ts')).toContain(
@@ -304,5 +308,10 @@ describe('frontera multi-tenant', () => {
     expect(preciosBlock).toContain('isValidRegistroPrecioInsumoCreate()');
     expect(preciosBlock).toContain('allow update: if false;');
     expect(preciosBlock).toContain('canAdminDeleteTenantDocument()');
+
+    const tableroTvBlock = firestoreRules.match(/match \/configuraciones_tablero_tv\/\{negocioId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    expect(tableroTvBlock).toContain('tenantIsActive(negocioId) || isTenantMember(negocioId)');
+    expect(tableroTvBlock).toContain('isValidConfiguracionTableroTv(negocioId)');
+    expect(tableroTvBlock).toContain('canAdminDeleteTenantDocument()');
   });
 });

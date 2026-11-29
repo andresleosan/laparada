@@ -2238,4 +2238,147 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     expect(fbRes.status()).toBe(200);
     expect(await fbRes.text()).toContain('id="root"');
   });
+
+  test('60. Tablero Digital de Menú para TV en Vivo (/tv/laparada, /tv/laparada?orientacion=vertical, /pantalla-menu y slug inexistente): render 16:9 y 9:16, QR de autopedido offline, cero pasarelas en línea y cero errores de consola/permisos', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const permissionErrors: string[] = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (/Missing or insufficient permissions/i.test(text)) {
+          permissionErrors.push(text);
+        }
+      }
+    });
+
+    await page.goto('/tv/laparada');
+    const board = page.getByTestId('tablero-menu-board');
+    await expect(board).toBeVisible({ timeout: 25_000 });
+    await expect(board).toHaveAttribute('data-orientacion', 'horizontal_16_9');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('tablero-tv-item').first()).toBeVisible({ timeout: 25_000 });
+
+    const qrAside = page.locator('aside[aria-label="Código QR de autopedido"]');
+    await expect(qrAside).toBeVisible();
+    await expect(qrAside).toContainText(/Pago offline/i);
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    const toggleOrientacionBtn = page.getByRole('button', {
+      name: /Cambiar a formato Vertical 9:16/i,
+    });
+    await expect(toggleOrientacionBtn).toBeVisible();
+    const btnBox = await toggleOrientacionBtn.boundingBox();
+    expect(btnBox?.height).toBeGreaterThanOrEqual(44);
+    await toggleOrientacionBtn.click();
+    await expect(board).toHaveAttribute('data-orientacion', 'vertical_9_16');
+
+    await page.goto('/tv/laparada?orientacion=vertical');
+    const boardVertical = page.getByTestId('tablero-menu-board');
+    await expect(boardVertical).toBeVisible({ timeout: 25_000 });
+    await expect(boardVertical).toHaveAttribute('data-orientacion', 'vertical_9_16');
+
+    await page.goto('/pantalla-menu');
+    await expect(page.getByTestId('tablero-menu-board')).toBeVisible({ timeout: 25_000 });
+
+    expect(pageErrors).toEqual([]);
+    expect(permissionErrors).toEqual([]);
+
+    await page.goto('/tv/negocio-inexistente-qa-96');
+    await expect(page.getByText(/Tablero TV no disponible/i)).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole('link', { name: /Volver a La Parada/i })).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('61. Guardas de Seguridad en Panel de Personalización del Tablero TV (/tablero-tv, /menu-tv, /productos, /control-86, /admin) + Storefront y Menú QR 100% offline sin errores', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const permissionErrors: string[] = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (/Missing or insufficient permissions/i.test(text)) {
+          permissionErrors.push(text);
+        }
+      }
+    });
+
+    const protectedRoutes = [
+      '/tablero-tv',
+      '/menu-tv',
+      '/productos',
+      '/control-86',
+      '/admin',
+    ];
+
+    for (const route of protectedRoutes) {
+      await page.goto(route);
+      await expect(page, `La ruta protegida ${route} debe exigir autenticación`).toHaveURL(/\/login/);
+      await expect(page.getByRole('heading', { name: /Panel de Operaciones/i })).toBeVisible();
+    }
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    await page.goto('/mesa/laparada/1');
+    await expect(page.getByRole('heading', { name: /Mesa 1/i })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    expect(pageErrors).toEqual([]);
+    expect(permissionErrors).toEqual([]);
+  });
+
+  test('62. Verificación en Vivo de Reglas Firestore de /configuraciones_tablero_tv (laparada-26) + Disponibilidad Cloudflare Pages y Respaldo Firebase Hosting', async ({ request }) => {
+    const base = 'https://firestore.googleapis.com/v1/projects/laparada-26/databases/(default)/documents';
+
+    const readActiveRes = await request.get(`${base}/configuraciones_tablero_tv/laparada`);
+    expect([200, 404]).toContain(readActiveRes.status());
+
+    const listRes = await request.get(`${base}/configuraciones_tablero_tv?pageSize=1`);
+    expect(listRes.status()).toBe(403);
+
+    const readMissingRes = await request.get(`${base}/configuraciones_tablero_tv/negocio-inexistente-qa-96`);
+    expect(readMissingRes.status()).toBe(403);
+
+    const createRes = await request.post(`${base}/configuraciones_tablero_tv`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          activo: { booleanValue: true },
+          orientacion: { stringValue: 'horizontal_16_9' },
+        },
+      },
+    });
+    expect(createRes.status()).toBe(403);
+
+    const patchRes = await request.patch(`${base}/configuraciones_tablero_tv/laparada`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          activo: { booleanValue: false },
+          orientacion: { stringValue: 'vertical_9_16' },
+        },
+      },
+    });
+    expect(patchRes.status()).toBe(403);
+
+    const deleteRes = await request.delete(`${base}/configuraciones_tablero_tv/laparada`);
+    expect(deleteRes.status()).toBe(403);
+
+    const cfRes = await request.get('https://laparada.pages.dev');
+    expect(cfRes.status()).toBe(200);
+    expect(await cfRes.text()).toContain('id="root"');
+
+    const cfTvRes = await request.get('https://laparada.pages.dev/tv/laparada');
+    expect(cfTvRes.status()).toBe(200);
+    expect(await cfTvRes.text()).toContain('id="root"');
+
+    const fbRes = await request.get('https://laparada-26.web.app');
+    expect(fbRes.status()).toBe(200);
+    expect(await fbRes.text()).toContain('id="root"');
+  });
 });

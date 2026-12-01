@@ -83,6 +83,7 @@ describe('frontera multi-tenant', () => {
       'src/services/reclamosService.ts',
       'src/services/preciosProveedoresService.ts',
       'src/services/control86Service.ts',
+      'src/services/tiqueterasService.ts',
     ];
 
     for (const service of scopedServices) {
@@ -146,6 +147,7 @@ describe('frontera multi-tenant', () => {
       'src/services/mantenimientoService.ts',
       'src/services/reclamosService.ts',
       'src/services/preciosProveedoresService.ts',
+      'src/services/tiqueterasService.ts',
       'firebase-functions/src/bot/orderProcessingService.ts',
       'firebase-functions/src/bot/messageProcessorScheduler.ts',
       'firebase-functions/src/bot/whatsappBotService.ts',
@@ -219,6 +221,8 @@ describe('frontera multi-tenant', () => {
       'reportes_falla_equipos',
       'reclamos_pqrs',
       'historial_precios_insumos',
+      'tiqueteras_comidas',
+      'movimientos_tiqueteras',
     ]);
 
     for (const index of indexes.indexes.filter((item) => operational.has(item.collectionGroup))) {
@@ -313,5 +317,17 @@ describe('frontera multi-tenant', () => {
     expect(tableroTvBlock).toContain('tenantIsActive(negocioId) || isTenantMember(negocioId)');
     expect(tableroTvBlock).toContain('isValidConfiguracionTableroTv(negocioId)');
     expect(tableroTvBlock).toContain('canAdminDeleteTenantDocument()');
+
+    const tiqueterasBlock = firestoreRules.match(/match \/tiqueteras_comidas\/\{tiqueteraId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    expect(tiqueterasBlock).toContain('canReadTenantDocument()');
+    expect(tiqueterasBlock).toContain('isValidTiqueteraCreate()');
+    expect(tiqueterasBlock).toContain('isValidTiqueteraUpdate()');
+    expect(tiqueterasBlock).toContain('canAdminDeleteTenantDocument()');
+
+    const movTiqueterasBlock = firestoreRules.match(/match \/movimientos_tiqueteras\/\{movimientoId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    expect(movTiqueterasBlock).toContain('canReadTenantDocument()');
+    expect(movTiqueterasBlock).toContain('isValidMovimientoTiqueteraCreate()');
+    expect(movTiqueterasBlock).toContain('allow update: if false;');
+    expect(movTiqueterasBlock).toContain('canAdminDeleteTenantDocument()');
   });
 });

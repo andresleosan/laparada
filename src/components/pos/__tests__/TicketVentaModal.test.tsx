@@ -164,4 +164,29 @@ describe('TicketVentaModal', () => {
     expect(html).toContain('2.074');
     expect(html).toContain('Documento Equivalente Electrónico POS conforme a resolución DIAN');
   });
+
+  it('renderiza el desglose de tiquetera de almuerzos y alerta de renovación cuando quedan pocas comidas', () => {
+    const ticketConTiquetera: TicketVentaData = {
+      ...ticketMock,
+      total: 0,
+      montoRecibido: 0,
+      cambio: 0,
+      tiqueteraCodigo: 'TIQ-2026-ABCD12',
+      tiqueteraPlanNombre: 'Tiquetera Mensual 20 Almuerzos',
+      creditosTiqueteraRedimidos: 1,
+      creditosTiqueteraRestantes: 2,
+    };
+
+    const html = renderToStaticMarkup(
+      <TicketVentaModal ticket={ticketConTiquetera} isOpen={true} onClose={vi.fn()} />
+    );
+
+    expect(html).toContain('Tiquetera Prepagada (Cubierto)');
+    expect(html).toContain('Tiquetera Almuerzos · TIQ-2026-ABCD12');
+    expect(html).toContain('Tiquetera Mensual 20 Almuerzos');
+    expect(html).toContain('Comidas redimidas:');
+    expect(html).toContain('-1');
+    expect(html).toContain('Comidas restantes:');
+    expect(html).toContain('⚠️ Quedan 2 comida(s): ¡renueva pronto!');
+  });
 });

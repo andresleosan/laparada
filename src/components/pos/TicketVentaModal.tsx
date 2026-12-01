@@ -282,15 +282,49 @@ export function TicketVentaModal({ ticket, isOpen, onClose }: TicketVentaModalPr
                 <span className="capitalize font-medium">
                   {ticket.esVentaCredito
                     ? 'Cuenta Corriente (Fiado)'
-                    : ticket.bonoCodigo && typeof ticket.montoBonoRedimido === 'number'
+                    : ticket.tiqueteraCodigo
                       ? (ticket.montoExcedentePagado || 0) > 0
-                        ? `Bono + ${ticket.metodoPago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`
-                        : 'Bono / Prepago 100%'
-                      : ticket.metodoPago === 'efectivo'
-                        ? 'Efectivo'
-                        : 'Transferencia'}
+                        ? `Tiquetera + ${ticket.metodoPago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`
+                        : 'Tiquetera Prepagada (Cubierto)'
+                      : ticket.bonoCodigo && typeof ticket.montoBonoRedimido === 'number'
+                        ? (ticket.montoExcedentePagado || 0) > 0
+                          ? `Bono + ${ticket.metodoPago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`
+                          : 'Bono / Prepago 100%'
+                        : ticket.metodoPago === 'efectivo'
+                          ? 'Efectivo'
+                          : 'Transferencia'}
                 </span>
               </div>
+              {ticket.tiqueteraCodigo && (
+                <div className="mt-1 rounded border border-amber-500/50 bg-amber-100/80 p-1.5 text-[10px] text-amber-950 space-y-0.5">
+                  <p className="font-bold uppercase tracking-wide">
+                    Tiquetera Almuerzos · {ticket.tiqueteraCodigo}
+                  </p>
+                  {ticket.tiqueteraPlanNombre && (
+                    <p className="text-[9px] text-amber-900">{ticket.tiqueteraPlanNombre}</p>
+                  )}
+                  {typeof ticket.creditosTiqueteraRedimidos === 'number' && (
+                    <div className="flex justify-between">
+                      <span>Comidas redimidas:</span>
+                      <span className="font-bold">-{ticket.creditosTiqueteraRedimidos}</span>
+                    </div>
+                  )}
+                  {typeof ticket.creditosTiqueteraRestantes === 'number' && (
+                    <div className="flex justify-between">
+                      <span>Comidas restantes:</span>
+                      <span className="font-bold">{ticket.creditosTiqueteraRestantes}</span>
+                    </div>
+                  )}
+                  {typeof ticket.creditosTiqueteraRestantes === 'number' &&
+                    ticket.creditosTiqueteraRestantes <= 2 && (
+                      <p className="font-bold text-red-700 pt-0.5">
+                        {ticket.creditosTiqueteraRestantes === 0
+                          ? '⚠️ Plan completado: ¡renueva hoy!'
+                          : `⚠️ Quedan ${ticket.creditosTiqueteraRestantes} comida(s): ¡renueva pronto!`}
+                      </p>
+                    )}
+                </div>
+              )}
               {ticket.bonoCodigo && typeof ticket.montoBonoRedimido === 'number' && ticket.montoBonoRedimido > 0 && (
                 <div className="mt-1 rounded border border-emerald-500/50 bg-emerald-100/80 p-1.5 text-[10px] text-emerald-950 space-y-0.5">
                   <p className="font-bold uppercase tracking-wide">

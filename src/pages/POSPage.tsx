@@ -1,7 +1,7 @@
 // src/pages/POSPage.tsx
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Ban, Briefcase, Clock, Gift, Layers, Receipt, ShoppingCart, Tablet, Utensils, Wallet } from 'lucide-react';
+import { Ban, Briefcase, Clock, Gift, Layers, Receipt, ShoppingCart, Tablet, Ticket, Utensils, Wallet } from 'lucide-react';
 import type {
   AlergiasComensal,
   Combo,
@@ -20,6 +20,7 @@ import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { usePromociones } from '@/hooks/usePromociones';
 import { useCartera } from '@/hooks/useCartera';
 import { useBonos } from '@/hooks/useBonos';
+import { useTiqueteras } from '@/hooks/useTiqueteras';
 import { parseFechaCartera } from '@/utils/carteraUtils';
 import { Catalogo } from '@/components/pos/Catalogo';
 import { Carrito } from '@/components/pos/Carrito';
@@ -106,6 +107,11 @@ export function POSPage() {
     metricas: metricasBonos,
     registrarVentaConBono,
   } = useBonos(negocioActual.id);
+  const {
+    tiqueterasActivas,
+    metricas: metricasTiqueteras,
+    registrarVentaConTiquetera,
+  } = useTiqueteras(negocioActual.id);
   const { promociones, registrarUsoCuponAction } = usePromociones();
   const {
     configuracion: configFiscal,
@@ -417,6 +423,123 @@ export function POSPage() {
       setClienteSeleccionado(null);
       createToast(
         `🎁 Bono ${resultado.bono.codigo} redimido (-${formatCOP(resultado.montoRedimido)}). Saldo bono: ${formatCOP(resultado.bono.saldoActual)}`,
+        'success',
+        4000
+      );
+    } finally {
+      setRegistrando(false);
+      checkoutLockRef.current = false;
+    }
+  };
+
+  const handleRegistrarVentaConTiqueteraPOS = async (params: {
+    tiqueteraId: string;
+    creditosARedimir: number;
+    excedenteCOP: number;
+    metodoPagoExcedente: MetodoPago;
+    fotoTransferencia?: File | null;
+    tipoEntrega: TipoEntrega;
+    clienteNombre?: string;
+    clienteTelefono?: string;
+    direccion?: string;
+    barrio?: string;
+    montoRecibido?: number;
+  }) => {
+    if (!isOnline) {
+      throw new Error(
+        'La redención de tiqueteras requiere conexión para validar y descontar comidas en tiempo real.'
+      );
+    }
+    if (checkoutLockRef.current) return;
+    if (items.length === 0) {
+      createToast('El carrito está vacío', 'error');
+      return;
+    }
+    checkoutLockRef.current = true;
+    setRegistrando(true);
+
+    try {
+      let fotoPath: string | undefined;
+      if (
+        params.excedenteCOP > 0 &&
+        params.metodoPagoExcedente === 'transferencia' &&
+        params.fotoTransferencia
+      ) {
+        fotoPath = await uploadFotoTransferencia(
+          params.fotoTransferencia,
+          negocioActual.id
+        );
+      }
+
+      const resultado = await registrarVentaConTiquetera(
+        {
+          tiqueteraId: params.tiqueteraId,
+          creditosARedimir: params.creditosARedimir,
+          items: [...items],
+          excedenteCOP: params.excedenteCOP,
+          metodoPagoExcedente: params.metodoPagoExcedente,
+          fotoTransferenciaPath: fotoPath,
+          tipoEntrega: params.tipoEntrega,
+          canal: params.tipoEntrega === 'domicilio' ? 'domicilios' : 'pos',
+          clienteNombre: params.clienteNombre,
+          clienteTelefono: params.clienteTelefono,
+          direccion: params.direccion,
+          barrio: params.barrio,
+          responsableNombre:
+            usuarioNegocio?.nombre || usuarioNegocio?.email || 'Cajero POS',
+        },
+        { productos, combos }
+      );
+
+      const cambio =
+        resultado.excedentePagado > 0 &&
+        params.metodoPagoExcedente === 'efectivo' &&
+        typeof params.montoRecibido === 'number' &&
+        params.montoRecibido >= resultado.excedentePagado
+          ? params.montoRecibido - resultado.excedentePagado
+          : undefined;
+
+      const nuevoTicket: TicketVentaData = {
+        ventaId: resultado.ventaId,
+        negocioNombre: negocioActual.nombre || 'La Parada',
+        negocioSlug: negocioActual.slug,
+        negocioDireccion: negocioActual.direccion,
+        negocioTelefono: negocioActual.telefono,
+        fecha: new Date(),
+        items: [...items],
+        subtotal: resultado.excedentePagado,
+        total: resultado.excedentePagado,
+        metodoPago: params.metodoPagoExcedente,
+        tipoEntrega: params.tipoEntrega,
+        montoRecibido:
+          resultado.excedentePagado > 0 ? params.montoRecibido : undefined,
+        cambio,
+        clienteNombre: params.clienteNombre || resultado.tiquetera.titularNombre,
+        clienteTelefono:
+          params.clienteTelefono || resultado.tiquetera.titularTelefono,
+        direccionEntrega: params.tipoEntrega === 'domicilio' ? params.direccion : undefined,
+        barrioEntrega: params.tipoEntrega === 'domicilio' ? params.barrio : undefined,
+        tiqueteraCodigo: resultado.tiquetera.codigo,
+        tiqueteraPlanNombre: resultado.tiquetera.nombrePlan,
+        creditosTiqueteraRedimidos: resultado.creditosRedimidos,
+        creditosTiqueteraRestantes: resultado.tiquetera.creditosDisponibles,
+        montoExcedentePagado: resultado.excedentePagado,
+        encuestaUrl: generarUrlEncuestaPublica({
+          negocioId: negocioActual.id,
+          ventaId: resultado.ventaId,
+          clienteNombre: params.clienteNombre || resultado.tiquetera.titularNombre,
+          clienteTelefono:
+            params.clienteTelefono || resultado.tiquetera.titularTelefono,
+          canal: params.tipoEntrega === 'domicilio' ? 'domicilio' : 'mostrador_pos',
+        }),
+      };
+
+      setTicketComprobante(nuevoTicket);
+      setModalTicketOpen(true);
+      setItems(limpiarCarrito());
+      setClienteSeleccionado(null);
+      createToast(
+        `🎟️ Tiquetera ${resultado.tiquetera.codigo} (-${resultado.creditosRedimidos} comida). Quedan ${resultado.tiquetera.creditosDisponibles}.`,
         'success',
         4000
       );
@@ -1201,6 +1324,20 @@ export function POSPage() {
             </Link>
 
             <Link
+              to="/tiqueteras"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gold-400/40 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-gold-300 transition-colors hover:border-gold-400 hover:bg-neutral-800"
+              aria-label="Ir a Tiqueteras y Planes de Almuerzos"
+            >
+              <Ticket className="h-4 w-4 text-gold-400" aria-hidden="true" />
+              <span>Tiqueteras</span>
+              {(metricasTiqueteras.tiqueterasPorRenovar + metricasTiqueteras.tiqueterasPorVencer) > 0 && (
+                <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-neutral-950">
+                  {metricasTiqueteras.tiqueterasPorRenovar + metricasTiqueteras.tiqueterasPorVencer}
+                </span>
+              )}
+            </Link>
+
+            <Link
               to="/caja"
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-500/40 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-amber-300 transition-colors hover:border-amber-400 hover:bg-neutral-800"
               aria-label="Ir a Movimientos de Caja, Sangrías y Corte X"
@@ -1343,6 +1480,8 @@ export function POSPage() {
               onRegistrarConsumoCredito={handleRegistrarConsumoCreditoPOS}
               bonos={bonos}
               onRegistrarVentaConBono={handleRegistrarVentaConBonoPOS}
+              tiqueteras={tiqueterasActivas}
+              onRegistrarVentaConTiquetera={handleRegistrarVentaConTiqueteraPOS}
             />
           </aside>
         </div>

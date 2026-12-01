@@ -9,11 +9,19 @@ import {
   Receipt,
   FileText,
   Clock,
+  MessageCircle,
   Send,
+  Ticket,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { StorefrontDialog } from '@/components/storefront/StorefrontDialog';
-import type { Cliente, Venta } from '@/types';
+import type { Cliente, TiqueteraDigital, Venta } from '@/types';
+import {
+  evaluarEstadoTiquetera,
+  generarMensajeRecordatorioRenovacionWhatsApp,
+  generarUrlWhatsAppTiquetera,
+  getBadgeEstadoTiquetera,
+} from '@/utils/tiqueterasUtils';
 import { getHistorialVentasCliente } from '@/services/clientesService';
 import {
   calcularTicketPromedioCliente,
@@ -47,6 +55,8 @@ function parseFechaVenta(fecha: unknown): Date {
 interface ClienteDetalleModalProps {
   cliente: Cliente | null;
   negocioId: string;
+  negocioNombre?: string;
+  tiqueterasCliente?: TiqueteraDigital[];
   isOpen: boolean;
   onClose: () => void;
   onEditar?: (cliente: Cliente) => void;
@@ -58,6 +68,8 @@ interface ClienteDetalleModalProps {
 export function ClienteDetalleModal({
   cliente,
   negocioId,
+  negocioNombre = 'La Parada',
+  tiqueterasCliente = [],
   isOpen,
   onClose,
   onEditar,
@@ -156,6 +168,69 @@ export function ClienteDetalleModal({
             onCanjearRecompensa={onCanjearRecompensa}
             onAjustarSellos={onAjustarSellos}
           />
+
+          {/* Tiqueteras Digitales y Planes de Almuerzos */}
+          {tiqueterasCliente.length > 0 && (
+            <div className="rounded-xl border border-gold-400/30 bg-gold-400/5 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gold-400">
+                  <Ticket className="h-4 w-4" aria-hidden="true" />
+                  Tiqueteras de Almuerzos ({tiqueterasCliente.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigate('/tiqueteras');
+                  }}
+                  className="text-[11px] font-bold text-gold-300 hover:underline"
+                >
+                  Gestionar en /tiqueteras →
+                </button>
+              </div>
+              <div className="space-y-2">
+                {tiqueterasCliente.map((tiq) => {
+                  const ev = evaluarEstadoTiquetera(tiq);
+                  const badge = getBadgeEstadoTiquetera(ev.estadoEfectivo);
+                  const msg = generarMensajeRecordatorioRenovacionWhatsApp(
+                    tiq,
+                    ev,
+                    negocioNombre
+                  );
+                  return (
+                    <div
+                      key={tiq.id}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-950 p-3 text-xs"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-gold-400">{tiq.codigo}</span>
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${badge.badgeCls}`}>
+                            {badge.label}
+                          </span>
+                        </div>
+                        <p className="text-neutral-300 mt-0.5">
+                          {tiq.nombrePlan} ·{' '}
+                          <strong className="text-emerald-400">
+                            {tiq.creditosDisponibles}/{tiq.creditosTotales} disponibles
+                          </strong>
+                        </p>
+                      </div>
+                      <a
+                        href={generarUrlWhatsAppTiquetera(tiq.titularTelefono || cliente.telefono, msg)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-[11px] font-black text-base-dark hover:bg-emerald-400 shrink-0"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        Recordar WhatsApp
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Banner de Campaña Rápida */}
           {onLanzarCampana && (

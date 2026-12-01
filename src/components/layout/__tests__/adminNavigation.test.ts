@@ -247,6 +247,17 @@ describe('adminNavigation', () => {
     expect(isAdminRouteActive('/gift-cards', '/bonos')).toBe(true);
   });
 
+  it('reconoce el módulo de Tiqueteras y Planes de Almuerzos con sus alias en Gestión', () => {
+    expect(getAdminRouteMeta('/tiqueteras')).toMatchObject({
+      title: 'Tiqueteras y Planes de Almuerzos',
+      shortTitle: 'Tiqueteras',
+      section: 'Gestión',
+    });
+    expect(isAdminRouteActive('/planes-almuerzo', '/tiqueteras')).toBe(true);
+    expect(isAdminRouteActive('/almuerzos-prepagados', '/tiqueteras')).toBe(true);
+    expect(isAdminRouteActive('/comidas-prepagadas', '/tiqueteras')).toBe(true);
+  });
+
   it('reconoce el módulo de Caja, Sangrías y Corte X con sus alias en Operación', () => {
     expect(getAdminRouteMeta('/caja')).toMatchObject({
       title: 'Caja, Sangrías y Corte X',

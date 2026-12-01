@@ -14,7 +14,12 @@ import type {
   MetodoPago,
   Producto,
   TipoEntrega,
+  TiqueteraDigital,
 } from '@/types';
+import {
+  RedimirTiqueteraSelector,
+  type SeleccionRedencionTiquetera,
+} from '@/components/tiqueteras/RedimirTiqueteraSelector';
 import {
   ALERGIAS_COMENSAL_VACIAS,
   AlergiasComensalPanel,
@@ -140,6 +145,20 @@ interface CarritoProps {
     montoRecibido?: number;
     promocionId?: string;
   }) => Promise<void>;
+  tiqueteras?: TiqueteraDigital[];
+  onRegistrarVentaConTiquetera?: (params: {
+    tiqueteraId: string;
+    creditosARedimir: number;
+    excedenteCOP: number;
+    metodoPagoExcedente: MetodoPago;
+    fotoTransferencia?: File | null;
+    tipoEntrega: TipoEntrega;
+    clienteNombre?: string;
+    clienteTelefono?: string;
+    direccion?: string;
+    barrio?: string;
+    montoRecibido?: number;
+  }) => Promise<void>;
 }
 
 interface ComprobanteTransferenciaFieldProps {
@@ -219,6 +238,8 @@ export function Carrito({
   onRegistrarConsumoCredito,
   bonos = [],
   onRegistrarVentaConBono,
+  tiqueteras = [],
+  onRegistrarVentaConTiquetera,
 }: CarritoProps) {
   const barriosDatalistId = `barrios-${useId().replace(/:/g, '')}`;
   const [metodoPago, setMetodoPago] = useState<MetodoPago>('efectivo');
@@ -250,6 +271,10 @@ export function Carrito({
 
   // Redención de bono de regalo / tarjeta prepago
   const [bonoSeleccionado, setBonoSeleccionado] = useState<SeleccionRedencionBono | null>(null);
+
+  // Redención de tiquetera de almuerzos prepagados
+  const [tiqueteraSeleccionada, setTiqueteraSeleccionada] =
+    useState<SeleccionRedencionTiquetera | null>(null);
 
   // Modal de modificadores
   const [itemParaModificarState, setItemParaModificarState] = useState<{
@@ -336,6 +361,9 @@ export function Carrito({
     if (tipoEntrega !== 'mostrador' || items.length === 0) {
       setBonoSeleccionado(null);
     }
+    if (items.length === 0) {
+      setTiqueteraSeleccionada(null);
+    }
   }, [tipoEntrega, items.length]);
 
   const canalServicioEfectivo: CanalEmpaque =
@@ -384,7 +412,9 @@ export function Carrito({
     tipoEntrega === 'mostrador' && evaluacionBonoActual?.valido
       ? evaluacionBonoActual.montoAplicable
       : 0;
-  const excedenteAPagar = Math.max(0, total - montoBonoAplicado);
+  const excedenteAPagar = tiqueteraSeleccionada
+    ? Math.max(0, tiqueteraSeleccionada.excedenteCOP)
+    : Math.max(0, total - montoBonoAplicado);
 
   const cambio =
     metodoPago === 'efectivo' && excedenteAPagar > 0
@@ -398,6 +428,50 @@ export function Carrito({
   const handleRegistrarVenta = async () => {
     if (items.length === 0) {
       setError('El carrito está vacío');
+      return;
+    }
+
+    if (tiqueteraSeleccionada && onRegistrarVentaConTiquetera) {
+      if (excedenteAPagar > 0 && metodoPago === 'efectivo' && !montoRecibido) {
+        setError('Ingresa el monto recibido para el excedente de extras');
+        return;
+      }
+      if (excedenteAPagar > 0 && montoInsuficiente) {
+        setError('Monto insuficiente para cubrir el excedente');
+        return;
+      }
+      try {
+        setError('');
+        const nombreCompleto =
+          [clienteNombre, clienteApellido].filter(Boolean).join(' ') ||
+          tiqueteraSeleccionada.tiquetera.titularNombre;
+        await onRegistrarVentaConTiquetera({
+          tiqueteraId: tiqueteraSeleccionada.tiquetera.id,
+          creditosARedimir: tiqueteraSeleccionada.creditosARedimir,
+          excedenteCOP: excedenteAPagar,
+          metodoPagoExcedente: metodoPago,
+          fotoTransferencia:
+            excedenteAPagar > 0 && metodoPago === 'transferencia'
+              ? fotoTransferencia
+              : null,
+          tipoEntrega,
+          clienteNombre: nombreCompleto,
+          clienteTelefono:
+            clienteTelefono || tiqueteraSeleccionada.tiquetera.titularTelefono,
+          direccion:
+            direccion || tiqueteraSeleccionada.tiquetera.direccionHabitual,
+          barrio: barrio || tiqueteraSeleccionada.tiquetera.barrioHabitual,
+          montoRecibido:
+            excedenteAPagar > 0 && metodoPago === 'efectivo'
+              ? Number(montoRecibido) || undefined
+              : undefined,
+        });
+        setTiqueteraSeleccionada(null);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Error al redimir tiquetera en venta'
+        );
+      }
       return;
     }
 
@@ -900,7 +974,24 @@ export function Carrito({
             <span className="font-semibold text-neutral-50">Total Venta:</span>
             <span className="font-display font-black text-gold-400 text-2xl">{formatCOP(total)}</span>
           </div>
-          {bonoSeleccionado && montoBonoAplicado > 0 && (
+          {tiqueteraSeleccionada ? (
+            <>
+              <div className="flex justify-between text-sm">
+                <span className="text-gold-300 font-semibold">
+                  Tiquetera {tiqueteraSeleccionada.tiquetera.codigo}:
+                </span>
+                <span className="text-emerald-400 font-bold">
+                  -{tiqueteraSeleccionada.creditosARedimir} comida(s)
+                </span>
+              </div>
+              <div className="flex justify-between items-baseline border-t border-neutral-800 pt-1.5 text-base">
+                <span className="font-bold text-white">Excedente Extras:</span>
+                <span className="font-display font-black text-emerald-400 text-xl">
+                  {formatCOP(excedenteAPagar)}
+                </span>
+              </div>
+            </>
+          ) : bonoSeleccionado && montoBonoAplicado > 0 && (
             <>
               <div className="flex justify-between text-sm">
                 <span className="text-emerald-400 font-semibold">
@@ -979,7 +1070,38 @@ export function Carrito({
           </div>
         )}
 
-        {tipoEntrega === 'mostrador' && onRegistrarVentaConBono && bonos.length > 0 && (
+        {onRegistrarVentaConTiquetera && tiqueteras.length > 0 && !bonoSeleccionado && (
+          <RedimirTiqueteraSelector
+            tiqueteras={tiqueteras}
+            clienteId={clienteSeleccionado?.id}
+            clienteTelefono={clienteSeleccionado?.telefono || clienteTelefono}
+            seleccionActual={tiqueteraSeleccionada}
+            disabled={loading}
+            onAplicarTiquetera={(sel) => {
+              setError('');
+              setBonoSeleccionado(null);
+              setTiqueteraSeleccionada(sel);
+              if (sel) {
+                if (!clienteNombre && sel.tiquetera.titularNombre) {
+                  const partes = sel.tiquetera.titularNombre.trim().split(' ');
+                  setClienteNombre(partes[0] || '');
+                  setClienteApellido(partes.slice(1).join(' ') || '');
+                }
+                if (!clienteTelefono && sel.tiquetera.titularTelefono) {
+                  setClienteTelefono(sel.tiquetera.titularTelefono);
+                }
+                if (!direccion && sel.tiquetera.direccionHabitual) {
+                  setDireccion(sel.tiquetera.direccionHabitual);
+                }
+                if (!barrio && sel.tiquetera.barrioHabitual) {
+                  setBarrio(sel.tiquetera.barrioHabitual);
+                }
+              }
+            }}
+          />
+        )}
+
+        {tipoEntrega === 'mostrador' && onRegistrarVentaConBono && bonos.length > 0 && !tiqueteraSeleccionada && (
           <RedimirBonoSelector
             bonos={bonos}
             totalOrden={total}
@@ -987,16 +1109,17 @@ export function Carrito({
             disabled={loading}
             onAplicarBono={(sel) => {
               setError('');
+              setTiqueteraSeleccionada(null);
               setBonoSeleccionado(sel);
             }}
           />
         )}
 
-        {/* Método de pago (oculto si el bono cubre 100%) */}
+        {/* Método de pago (oculto si el bono o tiquetera cubre 100%) */}
         {excedenteAPagar > 0 ? (
           <Select
             label={
-              bonoSeleccionado && montoBonoAplicado > 0
+              (bonoSeleccionado && montoBonoAplicado > 0) || tiqueteraSeleccionada
                 ? 'Método de Pago del Excedente'
                 : 'Método de Pago'
             }
@@ -1009,7 +1132,14 @@ export function Carrito({
             disabled={loading}
           />
         ) : (
-          bonoSeleccionado && (
+          tiqueteraSeleccionada ? (
+            <div className="flex items-center gap-2 rounded-xl border border-gold-400/40 bg-gold-400/10 p-3 text-xs font-bold text-gold-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+              <span>
+                Cubierto con Tiquetera (-{tiqueteraSeleccionada.creditosARedimir} comida) · Excedente $0
+              </span>
+            </div>
+          ) : bonoSeleccionado && (
             <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-xs font-bold text-emerald-300">
               <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Cubierto 100% con Bono/Prepago · Excedente $0</span>
@@ -1212,14 +1342,20 @@ export function Carrito({
         >
           {loading
             ? 'Registrando...'
-            : bonoSeleccionado && tipoEntrega === 'mostrador' && onRegistrarVentaConBono
-              ? excedenteAPagar === 0
-                ? 'Confirmar Venta (100% Bono)'
-                : `Redimir Bono y Cobrar ${formatCOP(excedenteAPagar)}`
-              : 'Registrar Venta'}
+            : tiqueteraSeleccionada && onRegistrarVentaConTiquetera
+              ? tipoEntrega === 'domicilio'
+                ? 'Despachar Domicilio con Tiquetera'
+                : excedenteAPagar === 0
+                  ? `Confirmar con Tiquetera (-${tiqueteraSeleccionada.creditosARedimir} comida · $0)`
+                  : `Redimir Tiquetera y Cobrar ${formatCOP(excedenteAPagar)}`
+              : bonoSeleccionado && tipoEntrega === 'mostrador' && onRegistrarVentaConBono
+                ? excedenteAPagar === 0
+                  ? 'Confirmar Venta (100% Bono)'
+                  : `Redimir Bono y Cobrar ${formatCOP(excedenteAPagar)}`
+                : 'Registrar Venta'}
         </Button>
 
-        {!bonoSeleccionado && cuentaCorrienteCliente && onRegistrarConsumoCredito && tipoEntrega === 'mostrador' && (() => {
+        {!bonoSeleccionado && !tiqueteraSeleccionada && cuentaCorrienteCliente && onRegistrarConsumoCredito && tipoEntrega === 'mostrador' && (() => {
           const evalCupo = evaluarDisponibilidadCupo(cuentaCorrienteCliente, total);
           return (
             <div className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-3 space-y-2">

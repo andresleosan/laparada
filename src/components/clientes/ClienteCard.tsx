@@ -11,8 +11,9 @@ import {
   Send,
   Award,
   Star,
+  Ticket,
 } from 'lucide-react';
-import type { Cliente } from '@/types';
+import type { Cliente, TiqueteraDigital } from '@/types';
 import {
   calcularTicketPromedioCliente,
   formatearTelefonoVisual,
@@ -28,6 +29,7 @@ import { formatFecha } from '@/utils/dateUtils';
 
 interface ClienteCardProps {
   cliente: Cliente;
+  tiqueteraActiva?: TiqueteraDigital | null;
   onVerDetalle: (cliente: Cliente) => void;
   onEditar: (cliente: Cliente) => void;
   onEliminar: (cliente: Cliente) => void;
@@ -36,6 +38,7 @@ interface ClienteCardProps {
 
 export function ClienteCard({
   cliente,
+  tiqueteraActiva = null,
   onVerDetalle,
   onEditar,
   onEliminar,
@@ -113,6 +116,18 @@ export function ClienteCard({
                       : (cliente.saldoPendienteCredito || 0) > 0
                         ? `Fiado ${formatCOP(cliente.saldoPendienteCredito || 0)}`
                         : `Cupo ${formatCOP(cliente.cupoCredito || 0)}`}
+                  </span>
+                )}
+                {tiqueteraActiva && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider border ${
+                      tiqueteraActiva.creditosDisponibles <= 3
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    }`}
+                  >
+                    <Ticket className="h-2.5 w-2.5" aria-hidden="true" />
+                    Tiquetera {tiqueteraActiva.creditosDisponibles}/{tiqueteraActiva.creditosTotales}
                   </span>
                 )}
               </div>

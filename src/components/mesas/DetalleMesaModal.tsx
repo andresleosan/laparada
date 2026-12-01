@@ -26,7 +26,12 @@ import type {
   ItemVenta,
   MetodoPago,
   Producto,
+  TiqueteraDigital,
 } from '@/types';
+import {
+  RedimirTiqueteraSelector,
+  type SeleccionRedencionTiquetera,
+} from '@/components/tiqueteras/RedimirTiqueteraSelector';
 import {
   ALERGIAS_COMENSAL_VACIAS,
   AlergiasComensalPanel,
@@ -136,6 +141,16 @@ export interface DetalleMesaModalProps {
     descuentoMotivo?: string;
     montoRecibido?: number;
   }) => Promise<void>;
+  tiqueteras?: TiqueteraDigital[];
+  onCobrarConTiquetera?: (params: {
+    mesaId: string;
+    cuentaId: string;
+    tiqueteraId: string;
+    creditosARedimir: number;
+    excedenteCOP: number;
+    metodoPagoExcedente: MetodoPago;
+    montoRecibido?: number;
+  }) => Promise<void>;
 }
 
 export function DetalleMesaModal({
@@ -161,6 +176,8 @@ export function DetalleMesaModal({
   onCargarACredito,
   bonos = [],
   onCobrarConBono,
+  tiqueteras = [],
+  onCobrarConTiquetera,
 }: DetalleMesaModalProps) {
   const generatedId = useId();
   const titleId = `modal-detalle-mesa-${generatedId.replace(/:/g, '')}-title`;
@@ -213,17 +230,21 @@ export function DetalleMesaModal({
   const [cobrando, setCobrando] = useState(false);
   const [bonoMesaSeleccionado, setBonoMesaSeleccionado] =
     useState<SeleccionRedencionBono | null>(null);
+  const [tiqueteraMesaSeleccionada, setTiqueteraMesaSeleccionada] =
+    useState<SeleccionRedencionTiquetera | null>(null);
   const [errorCobroBono, setErrorCobroBono] = useState('');
 
   useEffect(() => {
     if (modoCobro !== 'total') {
       setBonoMesaSeleccionado(null);
+      setTiqueteraMesaSeleccionada(null);
       setErrorCobroBono('');
     }
   }, [modoCobro]);
 
   useEffect(() => {
     setBonoMesaSeleccionado(null);
+    setTiqueteraMesaSeleccionada(null);
     setErrorCobroBono('');
   }, [mesa?.id, cuenta?.id]);
 
@@ -378,7 +399,10 @@ export function DetalleMesaModal({
       : null;
   const montoBonoMesa =
     modoCobro === 'total' && evalBonoMesa?.valido ? evalBonoMesa.montoAplicable : 0;
-  const excedenteMesa = Math.max(0, totalACobrar - montoBonoMesa);
+  const excedenteMesa =
+    modoCobro === 'total' && tiqueteraMesaSeleccionada
+      ? Math.max(0, tiqueteraMesaSeleccionada.excedenteCOP)
+      : Math.max(0, totalACobrar - montoBonoMesa);
 
   const cambioCalculado = useMemo(() => {
     if (metodoPago !== 'efectivo' || excedenteMesa <= 0) return 0;
@@ -410,6 +434,21 @@ export function DetalleMesaModal({
         setNombreComensalAbono('');
         setMontoRecibido('');
         setTab('resumen');
+      } else if (modoCobro === 'total' && tiqueteraMesaSeleccionada && onCobrarConTiquetera) {
+        await onCobrarConTiquetera({
+          mesaId: mesa.id,
+          cuentaId: cuenta.id,
+          tiqueteraId: tiqueteraMesaSeleccionada.tiquetera.id,
+          creditosARedimir: tiqueteraMesaSeleccionada.creditosARedimir,
+          excedenteCOP: excedenteMesa,
+          metodoPagoExcedente: metodoPago,
+          montoRecibido:
+            excedenteMesa > 0 && metodoPago === 'efectivo'
+              ? parseInt(montoRecibido, 10) || undefined
+              : undefined,
+        });
+        setTiqueteraMesaSeleccionada(null);
+        onClose();
       } else if (modoCobro === 'total' && bonoMesaSeleccionado && onCobrarConBono) {
         if (!evalBonoMesa?.valido) {
           setErrorCobroBono(
@@ -1153,8 +1192,23 @@ export function DetalleMesaModal({
                     )}
                   </div>
 
+                  {/* Redención de Tiquetera de Almuerzos para Cuenta Completa */}
+                  {modoCobro === 'total' && onCobrarConTiquetera && tiqueteras.length > 0 && !bonoMesaSeleccionado && (
+                    <RedimirTiqueteraSelector
+                      tiqueteras={tiqueteras}
+                      clienteTelefono={cuenta?.clienteTelefono}
+                      seleccionActual={tiqueteraMesaSeleccionada}
+                      disabled={cobrando || cargandoCredito}
+                      onAplicarTiquetera={(sel) => {
+                        setErrorCobroBono('');
+                        setBonoMesaSeleccionado(null);
+                        setTiqueteraMesaSeleccionada(sel);
+                      }}
+                    />
+                  )}
+
                   {/* Redención de Bono / Tarjeta Prepago para Cuenta Completa */}
-                  {modoCobro === 'total' && onCobrarConBono && bonos.length > 0 && (
+                  {modoCobro === 'total' && onCobrarConBono && bonos.length > 0 && !tiqueteraMesaSeleccionada && (
                     <RedimirBonoSelector
                       bonos={bonos}
                       totalOrden={totalACobrar}
@@ -1162,6 +1216,7 @@ export function DetalleMesaModal({
                       disabled={cobrando || cargandoCredito}
                       onAplicarBono={(sel) => {
                         setErrorCobroBono('');
+                        setTiqueteraMesaSeleccionada(null);
                         setBonoMesaSeleccionado(sel);
                       }}
                     />
@@ -1269,6 +1324,10 @@ export function DetalleMesaModal({
                         ? 'Procesando cobro...'
                         : modoCobro === 'parcial'
                         ? 'Registrar Abono Parcial y Emitir Ticket'
+                        : tiqueteraMesaSeleccionada
+                        ? excedenteMesa === 0
+                          ? 'Confirmar Pago con Tiquetera y Liberar Mesa'
+                          : `Redimir Tiquetera, Cobrar ${formatCOP(excedenteMesa)} y Liberar Mesa`
                         : bonoMesaSeleccionado && montoBonoMesa > 0
                         ? excedenteMesa === 0
                           ? 'Confirmar Pago 100% con Bono y Liberar Mesa'
@@ -1278,7 +1337,7 @@ export function DetalleMesaModal({
                   </div>
 
                   {/* Cargar cuenta completa a Cuenta Corriente (Fiado Controlado) */}
-                  {!bonoMesaSeleccionado && modoCobro === 'total' && onCargarACredito && cuentasCorrientes.length > 0 && cuenta && (() => {
+                  {!bonoMesaSeleccionado && !tiqueteraMesaSeleccionada && modoCobro === 'total' && onCargarACredito && cuentasCorrientes.length > 0 && cuenta && (() => {
                     const cuentasActivas = cuentasCorrientes.filter((c) => c.estado === 'activa');
                     const ccSeleccionada = cuentasActivas.find((c) => c.id === cuentaCorrienteMesaId) || null;
                     const evalCupoMesa = ccSeleccionada

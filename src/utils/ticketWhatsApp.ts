@@ -76,7 +76,26 @@ export function buildWhatsAppReceiptText(ticket: TicketVentaData): string {
   }
 
   lineas.push(`💰 *TOTAL:* ${formatCOP(ticket.total)} COP`);
-  if (ticket.bonoCodigo && typeof ticket.montoBonoRedimido === 'number' && ticket.montoBonoRedimido > 0) {
+  if (ticket.tiqueteraCodigo) {
+    lineas.push(`🎟️ *Tiquetera (${ticket.tiqueteraCodigo}):* -${ticket.creditosTiqueteraRedimidos ?? 1} comida(s)`);
+    if (typeof ticket.creditosTiqueteraRestantes === 'number') {
+      lineas.push(`🍱 *Comidas restantes en plan:* ${ticket.creditosTiqueteraRestantes}`);
+      if (ticket.creditosTiqueteraRestantes <= 2) {
+        lineas.push(
+          ticket.creditosTiqueteraRestantes === 0
+            ? '🔄 _Tu tiquetera se completó hoy. ¡Escríbenos para renovarla!_'
+            : `🔄 _Te quedan ${ticket.creditosTiqueteraRestantes} comida(s). ¡Renueva pronto!_`
+        );
+      }
+    }
+    if ((ticket.montoExcedentePagado || 0) > 0) {
+      lineas.push(
+        `💵 *Extras Pagados (${ticket.metodoPago === 'efectivo' ? 'Efectivo' : 'Transferencia manual'}):* ${formatCOP(ticket.montoExcedentePagado || 0)} COP`
+      );
+    } else {
+      lineas.push('💵 *Estado de Pago:* Cubierto con Tiquetera Prepagada');
+    }
+  } else if (ticket.bonoCodigo && typeof ticket.montoBonoRedimido === 'number' && ticket.montoBonoRedimido > 0) {
     lineas.push(`🎁 *Bono/Prepago (${ticket.bonoCodigo}):* -${formatCOP(ticket.montoBonoRedimido)} COP`);
     if ((ticket.montoExcedentePagado || 0) > 0) {
       lineas.push(

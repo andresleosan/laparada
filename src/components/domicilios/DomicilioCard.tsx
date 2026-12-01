@@ -1,5 +1,5 @@
 import React from 'react';
-import { Domicilio, type OrigenVenta } from '../../types';
+import { Domicilio, type OrigenVenta, type TiqueteraDigital } from '../../types';
 import { Card } from '../ui/Card';
 import { Badge, BadgeEstado } from '../ui/Badge';
 import { formatCOP } from '../../utils/formatCOP';
@@ -18,6 +18,7 @@ import {
   Phone,
   Square,
   Tablet,
+  Ticket,
   UserPlus,
   type LucideIcon,
 } from 'lucide-react';
@@ -37,6 +38,8 @@ export interface DomicilioCardProps {
   onToggleSeleccion?: (id: string) => void;
   onAbrirAsignarRepartidor?: (domicilio: Domicilio) => void;
   onReportarReclamo?: (domicilio: Domicilio) => void;
+  tiqueteraSugerida?: TiqueteraDigital | null;
+  onRedimirTiquetera?: (domicilio: Domicilio, tiquetera: TiqueteraDigital) => Promise<void>;
   ahoraMs?: number;
 }
 
@@ -57,6 +60,8 @@ export const DomicilioCard = React.forwardRef<HTMLDivElement, DomicilioCardProps
       onToggleSeleccion,
       onAbrirAsignarRepartidor,
       onReportarReclamo,
+      tiqueteraSugerida,
+      onRedimirTiquetera,
       ahoraMs,
     },
     ref
@@ -241,6 +246,40 @@ export const DomicilioCard = React.forwardRef<HTMLDivElement, DomicilioCardProps
               {domicilio.origen.toUpperCase()}
             </Badge>
           </div>
+
+          {domicilio.tiqueteraCodigo && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs font-bold text-emerald-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Ticket className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                Cubierto con Tiquetera · {domicilio.tiqueteraCodigo}
+              </span>
+              {typeof domicilio.creditosTiqueteraRedimidos === 'number' && (
+                <span>-{domicilio.creditosTiqueteraRedimidos} com.</span>
+              )}
+            </div>
+          )}
+
+          {!domicilio.pagado &&
+            !domicilio.ventaId &&
+            !domicilio.tiqueteraCodigo &&
+            esActivo &&
+            tiqueteraSugerida &&
+            onRedimirTiquetera && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => void onRedimirTiquetera(domicilio, tiqueteraSugerida)}
+                className="mb-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-gold-400/50 bg-gold-400/15 px-3 text-xs font-black text-gold-300 transition-colors hover:bg-gold-400/25 disabled:opacity-50"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Ticket className="h-4 w-4 text-gold-400" aria-hidden="true" />
+                  Redimir Tiquetera (-1 comida)
+                </span>
+                <span className="rounded-full bg-gold-400/20 px-2 py-0.5 text-[10px] text-gold-200">
+                  Disp: {tiqueteraSugerida.creditosDisponibles}
+                </span>
+              </button>
+            )}
         </div>
 
         {/* Acciones rápidas: Mapa, WhatsApp Cliente, Rastreo y Botón de Estado */}

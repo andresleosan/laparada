@@ -1820,6 +1820,303 @@ service cloud.firestore {
       allow delete: if canAdminDeleteTenantDocument();
     }
 
+    // ===============================================================
+    // Tiqueteras Digitales y Planes de Almuerzos Prepagados Offline
+    // ===============================================================
+    // Colecciones aisladas por negocioId:
+    // - tiqueteras_comidas/{tiqueteraId}: tiqueteras prepagadas (saldo de comidas, vigencia y lista diaria de cocina)
+    // - movimientos_tiqueteras/{movimientoId}: libro contable inmutable de emisiones, redenciones y renovaciones
+    function isValidOptionalStringTiquetera(field, maxLen) {
+      return !(field in request.resource.data)
+        || (
+          request.resource.data[field] is string
+          && request.resource.data[field].size() <= maxLen
+        );
+    }
+
+    function isValidOptionalTimestampTiquetera(field) {
+      return !(field in request.resource.data)
+        || request.resource.data[field] is timestamp;
+    }
+
+    function isValidOptionalIsoDateTiquetera(field) {
+      return !(field in request.resource.data)
+        || (
+          request.resource.data[field] is string
+          && request.resource.data[field].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        );
+    }
+
+    function isValidOptionalDiasHabitualesTiquetera() {
+      return !('diasHabituales' in request.resource.data)
+        || (
+          request.resource.data.diasHabituales is list
+          && request.resource.data.diasHabituales.size() <= 7
+          && request.resource.data.diasHabituales.hasOnly([
+            'lun', 'mar', 'mie', 'jue', 'vie', 'sab', 'dom'
+          ])
+        );
+    }
+
+    function isValidCommonFieldsTiquetera() {
+      return !request.resource.data.keys().hasAny(['id'])
+        && request.resource.data.keys().hasOnly([
+          'negocioId',
+          'codigo',
+          'clienteId',
+          'titularNombre',
+          'titularTelefono',
+          'empresa',
+          'nombrePlan',
+          'modalidad',
+          'creditosTotales',
+          'creditosDisponibles',
+          'creditosConsumidos',
+          'creditosTotalesHistorico',
+          'creditosConsumidosHistorico',
+          'precioPlanCOP',
+          'valorUnitarioComidaCOP',
+          'totalRecaudadoHistoricoCOP',
+          'cantidadRenovaciones',
+          'metodoPagoEmision',
+          'referenciaTransferenciaEmision',
+          'modalidadEntregaHabitual',
+          'direccionHabitual',
+          'barrioHabitual',
+          'horarioAlmuerzoHabitual',
+          'preferenciasDieteticas',
+          'incluyeEnListaDiariaCocina',
+          'diasHabituales',
+          'estado',
+          'motivoEstado',
+          'fechaInicio',
+          'fechaVencimiento',
+          'ultimaRedencionEn',
+          'ultimaRedencionFechaIso',
+          'ultimaRenovacionEn',
+          'recordatorioWhatsAppEn',
+          'notas',
+          'creadoPor',
+          'creadoEn',
+          'actualizadoEn'
+        ])
+        && request.resource.data.codigo is string
+        && request.resource.data.codigo.size() >= 4
+        && request.resource.data.codigo.size() <= 40
+        && request.resource.data.titularNombre is string
+        && request.resource.data.titularNombre.size() >= 2
+        && request.resource.data.titularNombre.size() <= 160
+        && request.resource.data.nombrePlan is string
+        && request.resource.data.nombrePlan.size() >= 2
+        && request.resource.data.nombrePlan.size() <= 160
+        && request.resource.data.modalidad in [
+          'semanal',
+          'quincenal',
+          'mensual',
+          'personalizado'
+        ]
+        && request.resource.data.modalidadEntregaHabitual in [
+          'salon',
+          'para_llevar',
+          'domicilio'
+        ]
+        && request.resource.data.precioPlanCOP is number
+        && request.resource.data.precioPlanCOP > 0
+        && request.resource.data.precioPlanCOP <= 50000000
+        && request.resource.data.valorUnitarioComidaCOP is number
+        && request.resource.data.valorUnitarioComidaCOP >= 0
+        && request.resource.data.valorUnitarioComidaCOP <= 50000000
+        && request.resource.data.metodoPagoEmision in ['efectivo', 'transferencia']
+        && request.resource.data.incluyeEnListaDiariaCocina is bool
+        && request.resource.data.fechaInicio is timestamp
+        && request.resource.data.fechaVencimiento is timestamp
+        && isValidOptionalStringTiquetera('clienteId', 128)
+        && isValidOptionalStringTiquetera('titularTelefono', 40)
+        && isValidOptionalStringTiquetera('empresa', 160)
+        && isValidOptionalStringTiquetera('referenciaTransferenciaEmision', 120)
+        && isValidOptionalStringTiquetera('direccionHabitual', 250)
+        && isValidOptionalStringTiquetera('barrioHabitual', 120)
+        && isValidOptionalStringTiquetera('horarioAlmuerzoHabitual', 80)
+        && isValidOptionalStringTiquetera('preferenciasDieteticas', 500)
+        && isValidOptionalStringTiquetera('motivoEstado', 500)
+        && isValidOptionalStringTiquetera('notas', 1500)
+        && isValidOptionalStringTiquetera('creadoPor', 120)
+        && isValidOptionalDiasHabitualesTiquetera()
+        && isValidOptionalIsoDateTiquetera('ultimaRedencionFechaIso')
+        && isValidOptionalTimestampTiquetera('ultimaRedencionEn')
+        && isValidOptionalTimestampTiquetera('ultimaRenovacionEn')
+        && isValidOptionalTimestampTiquetera('recordatorioWhatsAppEn')
+        && isValidOptionalTimestampTiquetera('creadoEn')
+        && isValidOptionalTimestampTiquetera('actualizadoEn');
+    }
+
+    function isValidTiqueteraCreate() {
+      return isValidCommonFieldsTiquetera()
+        && request.resource.data.creditosTotales is int
+        && request.resource.data.creditosTotales >= 1
+        && request.resource.data.creditosTotales <= 365
+        && request.resource.data.creditosDisponibles is int
+        && request.resource.data.creditosDisponibles == request.resource.data.creditosTotales
+        && request.resource.data.creditosConsumidos is int
+        && request.resource.data.creditosConsumidos == 0
+        && request.resource.data.creditosTotalesHistorico is int
+        && request.resource.data.creditosTotalesHistorico == request.resource.data.creditosTotales
+        && request.resource.data.creditosConsumidosHistorico is int
+        && request.resource.data.creditosConsumidosHistorico == 0
+        && request.resource.data.totalRecaudadoHistoricoCOP is number
+        && request.resource.data.totalRecaudadoHistoricoCOP == request.resource.data.precioPlanCOP
+        && request.resource.data.cantidadRenovaciones is int
+        && request.resource.data.cantidadRenovaciones == 0
+        && request.resource.data.estado == 'activa';
+    }
+
+    function isValidTiqueteraUpdate() {
+      return isValidCommonFieldsTiquetera()
+        && request.resource.data.negocioId == resource.data.negocioId
+        && request.resource.data.codigo == resource.data.codigo
+        && request.resource.data.fechaInicio == resource.data.fechaInicio
+        && request.resource.data.metodoPagoEmision == resource.data.metodoPagoEmision
+        && (
+          (!('creadoEn' in resource.data) && !('creadoEn' in request.resource.data))
+          || (('creadoEn' in resource.data) && request.resource.data.creadoEn == resource.data.creadoEn)
+        )
+        && resource.data.estado != 'anulada'
+        && request.resource.data.estado in ['activa', 'agotada', 'pausada', 'anulada']
+        && request.resource.data.creditosTotales is int
+        && request.resource.data.creditosTotales >= 1
+        && request.resource.data.creditosTotales <= 730
+        && request.resource.data.creditosDisponibles is int
+        && request.resource.data.creditosDisponibles >= 0
+        && request.resource.data.creditosDisponibles <= request.resource.data.creditosTotales
+        && request.resource.data.creditosConsumidos is int
+        && request.resource.data.creditosConsumidos >= 0
+        && request.resource.data.creditosConsumidos <= request.resource.data.creditosTotales
+        && request.resource.data.creditosTotalesHistorico is int
+        && request.resource.data.creditosTotalesHistorico >= resource.data.creditosTotalesHistorico
+        && request.resource.data.creditosTotalesHistorico <= 1000000
+        && request.resource.data.creditosConsumidosHistorico is int
+        && request.resource.data.creditosConsumidosHistorico >= resource.data.creditosConsumidosHistorico
+        && request.resource.data.creditosConsumidosHistorico <= 1000000
+        && request.resource.data.totalRecaudadoHistoricoCOP is number
+        && request.resource.data.totalRecaudadoHistoricoCOP >= resource.data.totalRecaudadoHistoricoCOP
+        && request.resource.data.totalRecaudadoHistoricoCOP <= 10000000000
+        && request.resource.data.cantidadRenovaciones is int
+        && request.resource.data.cantidadRenovaciones >= resource.data.cantidadRenovaciones
+        && request.resource.data.cantidadRenovaciones <= 10000;
+    }
+
+    function isValidMovimientoTiqueteraCreate() {
+      return !request.resource.data.keys().hasAny(['id'])
+        && request.resource.data.keys().hasOnly([
+          'negocioId',
+          'tiqueteraId',
+          'tiqueteraCodigo',
+          'titularNombre',
+          'tipo',
+          'creditosCantidad',
+          'creditosPrevios',
+          'creditosResultantes',
+          'montoCOP',
+          'valorReferenciaCOP',
+          'codigoComprobante',
+          'canal',
+          'metodoPago',
+          'referenciaTransferencia',
+          'ventaId',
+          'domicilioId',
+          'cuentaMesaId',
+          'mesaNombre',
+          'items',
+          'fechaIso',
+          'fecha',
+          'notas',
+          'responsableNombre'
+        ])
+        && request.resource.data.tiqueteraId is string
+        && request.resource.data.tiqueteraId.size() >= 1
+        && request.resource.data.tiqueteraId.size() <= 160
+        && request.resource.data.tiqueteraCodigo is string
+        && request.resource.data.tiqueteraCodigo.size() >= 4
+        && request.resource.data.tiqueteraCodigo.size() <= 40
+        && request.resource.data.titularNombre is string
+        && request.resource.data.titularNombre.size() >= 2
+        && request.resource.data.titularNombre.size() <= 160
+        && request.resource.data.tipo in [
+          'emision',
+          'redencion',
+          'renovacion',
+          'pausa',
+          'reactivacion',
+          'extension_vigencia',
+          'anulacion'
+        ]
+        && request.resource.data.creditosCantidad is int
+        && request.resource.data.creditosCantidad >= 0
+        && request.resource.data.creditosCantidad <= 365
+        && request.resource.data.creditosPrevios is int
+        && request.resource.data.creditosPrevios >= 0
+        && request.resource.data.creditosPrevios <= 100000
+        && request.resource.data.creditosResultantes is int
+        && request.resource.data.creditosResultantes >= 0
+        && request.resource.data.creditosResultantes <= 100000
+        && request.resource.data.montoCOP is number
+        && request.resource.data.montoCOP >= 0
+        && request.resource.data.montoCOP <= 50000000
+        && (
+          !('valorReferenciaCOP' in request.resource.data)
+          || (
+            request.resource.data.valorReferenciaCOP is number
+            && request.resource.data.valorReferenciaCOP >= 0
+            && request.resource.data.valorReferenciaCOP <= 50000000
+          )
+        )
+        && request.resource.data.codigoComprobante is string
+        && request.resource.data.codigoComprobante.size() >= 4
+        && request.resource.data.codigoComprobante.size() <= 40
+        && request.resource.data.fechaIso is string
+        && request.resource.data.fechaIso.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (
+          !('metodoPago' in request.resource.data)
+          || request.resource.data.metodoPago in ['efectivo', 'transferencia']
+        )
+        && (
+          !('canal' in request.resource.data)
+          || request.resource.data.canal in ['pos', 'mesas', 'domicilios', 'lista_cocina']
+        )
+        && isValidOptionalStringTiquetera('referenciaTransferencia', 120)
+        && isValidOptionalStringTiquetera('ventaId', 160)
+        && isValidOptionalStringTiquetera('domicilioId', 160)
+        && isValidOptionalStringTiquetera('cuentaMesaId', 160)
+        && isValidOptionalStringTiquetera('mesaNombre', 80)
+        && isValidOptionalStringTiquetera('notas', 1500)
+        && isValidOptionalStringTiquetera('responsableNombre', 120)
+        && (
+          !('items' in request.resource.data)
+          || (
+            request.resource.data.items is list
+            && request.resource.data.items.size() <= 100
+          )
+        )
+        && isValidOptionalTimestampTiquetera('fecha');
+    }
+
+    match /tiqueteras_comidas/{tiqueteraId} {
+      allow read: if canReadTenantDocument();
+      allow create: if canCreateTenantDocument()
+        && isValidTiqueteraCreate();
+      allow update: if canUpdateTenantDocument()
+        && isValidTiqueteraUpdate();
+      allow delete: if canAdminDeleteTenantDocument();
+    }
+
+    match /movimientos_tiqueteras/{movimientoId} {
+      allow read: if canReadTenantDocument();
+      allow create: if canCreateTenantDocument()
+        && isValidMovimientoTiqueteraCreate();
+      allow update: if false;
+      allow delete: if canAdminDeleteTenantDocument();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

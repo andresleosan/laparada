@@ -1961,6 +1961,10 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant de Histórico 
   });
 
   it('protege /configuraciones_tablero_tv permitiendo lectura pública a tenant activo y escritura solo a admin del tenant', async () => {
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com', 'activo', 'admin');
+    await seedTenant('tenantA', 'cajero-a', 'cajero-a@example.com', 'activo', 'cajero');
+    await seedTenant('tenantB', 'admin-b', 'admin-b@example.com', 'activo', 'admin');
+
     const anonDb = testEnv.unauthenticatedContext().firestore();
     const adminADb = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
     const cajeroADb = testEnv.authenticatedContext('cajero-a', { email: 'cajero-a@example.com' }).firestore();
@@ -2013,5 +2017,98 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant de Histórico 
         id: 'tenantA',
       })
     );
+  });
+
+  it('protege /tiqueteras_comidas y /movimientos_tiqueteras con aislamiento por tenant, validación de créditos e inmutabilidad del libro', async () => {
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com', 'activo', 'admin');
+    await seedTenant('tenantA', 'cajero-a', 'cajero-a@example.com', 'activo', 'cajero');
+    await seedTenant('tenantB', 'admin-b', 'admin-b@example.com', 'activo', 'admin');
+
+    const adminADb = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
+    const cajeroADb = testEnv.authenticatedContext('cajero-a', { email: 'cajero-a@example.com' }).firestore();
+    const adminBDb = testEnv.authenticatedContext('admin-b', { email: 'admin-b@example.com' }).firestore();
+
+    const baseTiquetera = {
+      negocioId: 'tenantA',
+      codigo: 'TIQ-2026-ABC123',
+      titularNombre: 'Carlos Méndez',
+      nombrePlan: 'Plan Mensual Laboral / 20 Almuerzos',
+      modalidad: 'mensual',
+      creditosTotales: 20,
+      creditosDisponibles: 20,
+      creditosConsumidos: 0,
+      creditosTotalesHistorico: 20,
+      creditosConsumidosHistorico: 0,
+      precioPlanCOP: 270000,
+      valorUnitarioComidaCOP: 13500,
+      totalRecaudadoHistoricoCOP: 270000,
+      cantidadRenovaciones: 0,
+      metodoPagoEmision: 'efectivo',
+      modalidadEntregaHabitual: 'salon',
+      incluyeEnListaDiariaCocina: true,
+      estado: 'activa',
+      fechaInicio: new Date('2026-12-01T12:00:00Z'),
+      fechaVencimiento: new Date('2027-01-05T23:59:59Z'),
+      creadoEn: new Date('2026-12-01T12:00:00Z'),
+      actualizadoEn: new Date('2026-12-01T12:00:00Z'),
+    };
+
+    const tiqRefA = doc(cajeroADb, 'tiqueteras_comidas', 'tiq-a1');
+
+    // Rechaza id embebido, creditosDisponibles != creditosTotales al crear, o pago no offline
+    await assertFails(setDoc(tiqRefA, { ...baseTiquetera, id: 'tiq-a1' }));
+    await assertFails(setDoc(tiqRefA, { ...baseTiquetera, creditosDisponibles: 15 }));
+    await assertFails(setDoc(tiqRefA, { ...baseTiquetera, metodoPagoEmision: 'tarjeta' }));
+
+    // Creación válida por miembro del tenant
+    await assertSucceeds(setDoc(tiqRefA, baseTiquetera));
+
+    // Redención válida de 1 comida
+    await assertSucceeds(
+      updateDoc(tiqRefA, {
+        creditosDisponibles: 19,
+        creditosConsumidos: 1,
+        creditosConsumidosHistorico: 1,
+        ultimaRedencionFechaIso: '2026-12-01',
+        actualizadoEn: new Date('2026-12-01T13:00:00Z'),
+      })
+    );
+
+    // Prohíbe alterar código, bajar históricos o acceso cross-tenant
+    await assertFails(updateDoc(tiqRefA, { codigo: 'TIQ-FAKE-999' }));
+    await assertFails(updateDoc(tiqRefA, { creditosConsumidosHistorico: 0 }));
+    await assertFails(getDoc(doc(adminBDb, 'tiqueteras_comidas', 'tiq-a1')));
+    await assertFails(
+      updateDoc(doc(adminBDb, 'tiqueteras_comidas', 'tiq-a1'), {
+        creditosDisponibles: 18,
+      })
+    );
+
+    // Libro de movimientos inmutable
+    const movRefA = doc(cajeroADb, 'movimientos_tiqueteras', 'mov-tiq-a1');
+    await assertSucceeds(
+      setDoc(movRefA, {
+        negocioId: 'tenantA',
+        tiqueteraId: 'tiq-a1',
+        tiqueteraCodigo: 'TIQ-2026-ABC123',
+        titularNombre: 'Carlos Méndez',
+        tipo: 'emision',
+        creditosCantidad: 20,
+        creditosPrevios: 0,
+        creditosResultantes: 20,
+        montoCOP: 270000,
+        codigoComprobante: 'TEI-2026-1234',
+        metodoPago: 'efectivo',
+        fechaIso: '2026-12-01',
+        fecha: new Date('2026-12-01T12:00:00Z'),
+      })
+    );
+
+    await assertFails(updateDoc(movRefA, { montoCOP: 0 }));
+    await assertFails(getDoc(doc(adminBDb, 'movimientos_tiqueteras', 'mov-tiq-a1')));
+    await assertFails(deleteDoc(movRefA));
+    await assertSucceeds(deleteDoc(doc(adminADb, 'movimientos_tiqueteras', 'mov-tiq-a1')));
+    await assertFails(deleteDoc(tiqRefA));
+    await assertSucceeds(deleteDoc(doc(adminADb, 'tiqueteras_comidas', 'tiq-a1')));
   });
 });

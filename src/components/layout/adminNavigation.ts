@@ -34,6 +34,7 @@ import {
   Store,
   Tablet,
   Target,
+  Ticket,
   Truck,
   Tv,
   UserCheck,
@@ -303,6 +304,15 @@ const navigationGroups: AdminNavigationGroup[] = [
         section: 'Gestión',
         icon: Gift,
         aliases: ['/tarjetas-prepago', '/vales', '/gift-cards'],
+      },
+      {
+        path: '/tiqueteras',
+        title: 'Tiqueteras y Planes de Almuerzos',
+        shortTitle: 'Tiqueteras',
+        description: 'Planes de 10, 15, 20 o 30 comidas, lista diaria de cocina y renovaciones.',
+        section: 'Gestión',
+        icon: Ticket,
+        aliases: ['/planes-almuerzo', '/almuerzos-prepagados', '/comidas-prepagadas'],
       },
       {
         path: '/gastos',

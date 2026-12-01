@@ -44,6 +44,7 @@ const IngenieriaMenuPage = lazy(() => import('@/pages/IngenieriaMenuPage').then(
 const CotizacionesPage = lazy(() => import('@/pages/CotizacionesPage').then((module) => ({ default: module.CotizacionesPage })));
 const CarteraPage = lazy(() => import('@/pages/CarteraPage').then((module) => ({ default: module.CarteraPage })));
 const BonosPage = lazy(() => import('@/pages/BonosPage').then((module) => ({ default: module.BonosPage })));
+const TiqueterasPage = lazy(() => import('@/pages/TiqueterasPage').then((module) => ({ default: module.TiqueterasPage })));
 const CajaTurnoPage = lazy(() => import('@/pages/CajaTurnoPage').then((module) => ({ default: module.CajaTurnoPage })));
 const BitacoraBpmPage = lazy(() => import('@/pages/BitacoraBpmPage').then((module) => ({ default: module.BitacoraBpmPage })));
 const MantenimientoPage = lazy(() => import('@/pages/MantenimientoPage').then((module) => ({ default: module.MantenimientoPage })));
@@ -154,6 +155,10 @@ function ProtectedLayout() {
             <Route path="/tarjetas-prepago" element={<BonosPage />} />
             <Route path="/vales" element={<BonosPage />} />
             <Route path="/gift-cards" element={<BonosPage />} />
+            <Route path="/tiqueteras" element={<TiqueterasPage />} />
+            <Route path="/planes-almuerzo" element={<TiqueterasPage />} />
+            <Route path="/almuerzos-prepagados" element={<TiqueterasPage />} />
+            <Route path="/comidas-prepagadas" element={<TiqueterasPage />} />
             <Route path="/caja" element={isCourier ? <Navigate to="/repartidor" replace /> : isCook ? <Navigate to="/cocina" replace /> : <CajaTurnoPage />} />
             <Route path="/movimientos-caja" element={isCourier ? <Navigate to="/repartidor" replace /> : isCook ? <Navigate to="/cocina" replace /> : <CajaTurnoPage />} />
             <Route path="/sangrias" element={isCourier ? <Navigate to="/repartidor" replace /> : isCook ? <Navigate to="/cocina" replace /> : <CajaTurnoPage />} />

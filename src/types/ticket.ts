@@ -40,5 +40,9 @@ export interface TicketVentaData {
   montoBonoRedimido?: number;
   saldoBonoRestante?: number;
   montoExcedentePagado?: number;
+  tiqueteraCodigo?: string;
+  tiqueteraPlanNombre?: string;
+  creditosTiqueteraRedimidos?: number;
+  creditosTiqueteraRestantes?: number;
 }
 

@@ -12,10 +12,12 @@ import {
   RefreshCw,
   UserCheck,
   TrendingUp,
+  Ticket,
   Wallet,
 } from 'lucide-react';
 import { useNegocio } from '@/context/NegocioContext';
 import { useClientes } from '@/hooks/useClientes';
+import { useTiqueteras } from '@/hooks/useTiqueteras';
 import type { Cliente, NuevoClienteInput } from '@/types';
 import { ClienteCard } from '@/components/clientes/ClienteCard';
 import { NuevoClienteModal } from '@/components/clientes/NuevoClienteModal';
@@ -30,7 +32,7 @@ import {
 } from '@/utils/fidelizacionUtils';
 import { createToast } from '@/components/ui/Toast';
 
-type FiltroTab = 'todos' | 'vip' | 'en_riesgo' | 'recompensas' | 'inactivos' | 'con_direccion' | 'con_credito';
+type FiltroTab = 'todos' | 'vip' | 'en_riesgo' | 'recompensas' | 'inactivos' | 'con_direccion' | 'con_credito' | 'con_tiquetera';
 
 export function ClientesPage() {
   const { negocioActual } = useNegocio();
@@ -45,6 +47,9 @@ export function ClientesPage() {
     canjearRecompensa,
     ajustarSellos,
   } = useClientes(negocioActual.id);
+  const { tiqueterasActivas, buscarTiqueterasDeCliente } = useTiqueteras(
+    negocioActual.id
+  );
 
   const [busqueda, setBusqueda] = useState('');
   const [tabActivo, setTabActivo] = useState<FiltroTab>('todos');
@@ -76,9 +81,15 @@ export function ClientesPage() {
       base = base.filter(
         (c) => Boolean(c.creditoHabilitado) || (c.saldoPendienteCredito || 0) > 0
       );
+    } else if (tabActivo === 'con_tiquetera') {
+      base = base.filter((c) =>
+        buscarTiqueterasDeCliente(c.id, c.telefono).some((t) =>
+          tiqueterasActivas.some((act) => act.id === t.id)
+        )
+      );
     }
     return base;
-  }, [buscarClientes, busqueda, tabActivo]);
+  }, [buscarClientes, busqueda, tabActivo, buscarTiqueterasDeCliente, tiqueterasActivas]);
 
   const handleCrearCliente = async (datos: NuevoClienteInput) => {
     setGuardando(true);
@@ -210,6 +221,14 @@ export function ClientesPage() {
           >
             <Wallet className="h-4 w-4 text-gold-400" aria-hidden="true" />
             Cartera y Fiados
+          </Link>
+
+          <Link
+            to="/tiqueteras"
+            className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/20 hover:bg-emerald-950/40 px-3.5 py-2.5 text-xs font-bold text-emerald-300 transition-colors"
+          >
+            <Ticket className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            Tiqueteras Almuerzos
           </Link>
 
           <button
@@ -372,6 +391,20 @@ export function ClientesPage() {
           <button
             type="button"
             role="tab"
+            aria-selected={tabActivo === 'con_tiquetera'}
+            onClick={() => setTabActivo('con_tiquetera')}
+            className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              tabActivo === 'con_tiquetera'
+                ? 'bg-emerald-400 text-base-dark font-bold'
+                : 'bg-neutral-800 text-emerald-300 hover:bg-neutral-700'
+            }`}
+          >
+            Con Tiquetera ({tiqueterasActivas.length})
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={tabActivo === 'inactivos'}
             onClick={() => setTabActivo('inactivos')}
             className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
@@ -419,16 +452,23 @@ export function ClientesPage() {
         </div>
       ) : clientesFiltrados.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {clientesFiltrados.map((cliente) => (
-            <ClienteCard
-              key={cliente.id}
-              cliente={cliente}
-              onVerDetalle={(c) => setClienteADetalle(c)}
-              onEditar={(c) => setClienteAEditar(c)}
-              onEliminar={handleEliminarCliente}
-              onLanzarCampana={(c) => setClienteACampana(c)}
-            />
-          ))}
+          {clientesFiltrados.map((cliente) => {
+            const tiqActiva =
+              buscarTiqueterasDeCliente(cliente.id, cliente.telefono).find((t) =>
+                tiqueterasActivas.some((act) => act.id === t.id)
+              ) || null;
+            return (
+              <ClienteCard
+                key={cliente.id}
+                cliente={cliente}
+                tiqueteraActiva={tiqActiva}
+                onVerDetalle={(c) => setClienteADetalle(c)}
+                onEditar={(c) => setClienteAEditar(c)}
+                onEliminar={handleEliminarCliente}
+                onLanzarCampana={(c) => setClienteACampana(c)}
+              />
+            );
+          })}
         </div>
       ) : (
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-12 text-center">
@@ -492,6 +532,12 @@ export function ClientesPage() {
       <ClienteDetalleModal
         cliente={clienteADetalle}
         negocioId={negocioActual.id}
+        negocioNombre={negocioActual.nombre || 'La Parada'}
+        tiqueterasCliente={
+          clienteADetalle
+            ? buscarTiqueterasDeCliente(clienteADetalle.id, clienteADetalle.telefono)
+            : []
+        }
         isOpen={Boolean(clienteADetalle)}
         onClose={() => setClienteADetalle(null)}
         onEditar={(c) => {

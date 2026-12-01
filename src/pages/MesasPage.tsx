@@ -12,6 +12,7 @@ import {
   QrCode,
   Search,
   Sparkles,
+  Ticket,
   Utensils,
   Wand2,
 } from 'lucide-react';
@@ -23,8 +24,10 @@ import { useListaEspera } from '@/hooks/useListaEspera';
 import { useReservas } from '@/hooks/useReservas';
 import { useCartera } from '@/hooks/useCartera';
 import { useBonos } from '@/hooks/useBonos';
+import { useTiqueteras } from '@/hooks/useTiqueteras';
 import { cargarCuentaMesaACredito } from '@/services/carteraService';
 import { cobrarMesaConBono } from '@/services/bonosService';
+import { cobrarMesaConTiquetera } from '@/services/tiqueterasService';
 import type { EstadoMesa, Mesa } from '@/types/mesa';
 import type { ReservaNegocio } from '@/types/reserva';
 import type { TurnoEspera } from '@/types/espera';
@@ -48,6 +51,7 @@ export function MesasPage() {
   const { productos, combos } = useProductos();
   const { cuentas: cuentasCorrientes } = useCartera(negocioActual.id);
   const { bonos } = useBonos(negocioActual.id);
+  const { tiqueterasActivas } = useTiqueteras(negocioActual.id);
   const {
     mesas,
     mesasFiltradas,
@@ -204,6 +208,37 @@ export function MesasPage() {
     );
   };
 
+  const handleCobrarMesaConTiquetera = async (params: {
+    mesaId: string;
+    cuentaId: string;
+    tiqueteraId: string;
+    creditosARedimir: number;
+    excedenteCOP: number;
+    metodoPagoExcedente: Parameters<typeof cobrarMesaAction>[0]['metodoPago'];
+    montoRecibido?: number;
+  }) => {
+    const ticket = await cobrarMesaConTiquetera(
+      negocioActual.id,
+      {
+        ...params,
+        responsableNombre:
+          usuarioNegocio?.nombre || usuarioNegocio?.email || 'Cajero Salón',
+        negocioNombre: negocioActual.nombre,
+        negocioSlug: negocioActual.slug,
+        negocioDireccion: negocioActual.direccion,
+        negocioTelefono: negocioActual.telefono,
+      },
+      { productos, combos }
+    );
+    setTicketComprobante(ticket);
+    setModalTicketOpen(true);
+    seleccionarMesa(null);
+    createToast(
+      `🎟️ Tiquetera ${ticket.tiqueteraCodigo || ''} redimida en ${ticket.mesaNombre || 'mesa'}.`,
+      'success'
+    );
+  };
+
   const handleAutoInicializar = async () => {
     if (inicializandoDefaults) return;
     setInicializandoDefaults(true);
@@ -285,6 +320,14 @@ export function MesasPage() {
           >
             <Gift className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             <span>Bonos & Prepago</span>
+          </Link>
+
+          <Link
+            to="/tiqueteras"
+            className="flex min-h-[44px] items-center gap-2 rounded-xl bg-neutral-900 border border-gold-400/30 px-4 py-2.5 text-xs font-bold text-gold-300 hover:border-gold-400 hover:text-white transition-all"
+          >
+            <Ticket className="h-4 w-4 text-gold-400" aria-hidden="true" />
+            <span>Tiqueteras</span>
           </Link>
 
           {mesas.length > 0 && (
@@ -580,6 +623,8 @@ export function MesasPage() {
         onCargarACredito={handleCargarMesaACredito}
         bonos={bonos}
         onCobrarConBono={handleCobrarMesaConBono}
+        tiqueteras={tiqueterasActivas}
+        onCobrarConTiquetera={handleCobrarMesaConTiquetera}
       />
 
       {/* Modal de Nueva Mesa */}

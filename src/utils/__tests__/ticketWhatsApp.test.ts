@@ -139,6 +139,27 @@ describe('ticketWhatsApp', () => {
     expect(texto).toContain(`Saldo Restante en Bono:* ${formatCOP(0)} COP`);
   });
 
+  it('incluye el desglose de tiquetera de almuerzos y recordatorio de renovación si quedan <= 2 comidas', () => {
+    const ticketConTiquetera: TicketVentaData = {
+      ...ticketBase,
+      total: 4000,
+      montoRecibido: 0,
+      cambio: 0,
+      metodoPago: 'efectivo',
+      tiqueteraCodigo: 'TIQ-2026-ALM01',
+      tiqueteraPlanNombre: 'Plan 15 Almuerzos',
+      creditosTiqueteraRedimidos: 1,
+      creditosTiqueteraRestantes: 1,
+      montoExcedentePagado: 4000,
+    };
+
+    const texto = buildWhatsAppReceiptText(ticketConTiquetera);
+    expect(texto).toContain('🎟️ *Tiquetera (TIQ-2026-ALM01):* -1 comida(s)');
+    expect(texto).toContain('🍱 *Comidas restantes en plan:* 1');
+    expect(texto).toContain('🔄 _Te quedan 1 comida(s). ¡Renueva pronto!_');
+    expect(texto).toContain(`💵 *Extras Pagados (Efectivo):* ${formatCOP(4000)} COP`);
+  });
+
   it('construye la URL de WhatsApp con el número limpio y prefijo internacional', () => {
     const url = buildWhatsAppReceiptUrl(ticketBase, '300 123 4567');
     expect(url).toContain('https://wa.me/573001234567?text=');

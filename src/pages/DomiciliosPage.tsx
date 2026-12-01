@@ -16,10 +16,13 @@ import {
   Package,
   Search,
   Send,
+  Ticket,
   Truck,
   X,
 } from 'lucide-react';
 import { useDomicilios } from '../hooks/useDomicilios';
+import { useTiqueteras } from '../hooks/useTiqueteras';
+import { normalizarTelefono } from '@/utils/clienteUtils';
 import {
   AsignarRepartidorModal,
   ConfigurarZonasDomicilioModal,
@@ -111,6 +114,9 @@ export const DomiciliosPage: React.FC = () => {
   const esAdmin = esSuperAdmin || usuarioNegocio?.rol === 'admin';
   const { activos, entregados, loading, error, updateEstado, marcarEntregado, refresh } =
     useDomicilios();
+  const { tiqueterasActivas, redimirDomicilioConTiquetera } = useTiqueteras(
+    negocioActual.id
+  );
 
   const [tab, setTab] = useState<'activos' | 'historial'>('activos');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -422,6 +428,24 @@ export const DomiciliosPage: React.FC = () => {
 
             {inRouter ? (
               <Link
+                to="/tiqueteras"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-gold-400/40 bg-gold-400/10 px-4 text-xs font-bold text-gold-300 transition-colors hover:bg-gold-400/20"
+              >
+                <Ticket className="h-4 w-4 text-gold-400" aria-hidden="true" />
+                <span>Tiqueteras</span>
+              </Link>
+            ) : (
+              <a
+                href="/tiqueteras"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-gold-400/40 bg-gold-400/10 px-4 text-xs font-bold text-gold-300 transition-colors hover:bg-gold-400/20"
+              >
+                <Ticket className="h-4 w-4 text-gold-400" aria-hidden="true" />
+                <span>Tiqueteras</span>
+              </a>
+            )}
+
+            {inRouter ? (
+              <Link
                 to="/reclamos"
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 text-xs font-bold text-rose-300 transition-colors hover:bg-rose-950/50"
               >
@@ -660,24 +684,59 @@ export const DomiciliosPage: React.FC = () => {
           />
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {displayItems.map((domicilio) => (
-              <DomicilioCard
-                key={domicilio.id}
-                domicilio={domicilio}
-                negocioNombre={negocioActual.nombre || 'La Parada'}
-                onEstadoChange={(nuevoEstado) =>
-                  handleEstadoChange(domicilio.id, nuevoEstado)
-                }
-                isUpdating={updatingId === domicilio.id}
-                seleccionado={seleccionadosIds.includes(domicilio.id)}
-                onToggleSeleccion={tab === 'activos' ? handleToggleSeleccion : undefined}
-                onAbrirAsignarRepartidor={
-                  tab === 'activos' ? (dom) => setModalAsignarObjetivo([dom]) : undefined
-                }
-                onReportarReclamo={(dom) => setDomicilioParaReclamo(dom)}
-                ahoraMs={ahoraMs}
-              />
-            ))}
+            {displayItems.map((domicilio) => {
+              const telDom = normalizarTelefono(domicilio.clienteTelefono || '');
+              const tiqueteraSugerida = telDom
+                ? tiqueterasActivas.find(
+                    (t) =>
+                      t.titularTelefono &&
+                      normalizarTelefono(t.titularTelefono) === telDom
+                  ) || null
+                : null;
+
+              return (
+                <DomicilioCard
+                  key={domicilio.id}
+                  domicilio={domicilio}
+                  negocioNombre={negocioActual.nombre || 'La Parada'}
+                  onEstadoChange={(nuevoEstado) =>
+                    handleEstadoChange(domicilio.id, nuevoEstado)
+                  }
+                  isUpdating={updatingId === domicilio.id}
+                  seleccionado={seleccionadosIds.includes(domicilio.id)}
+                  onToggleSeleccion={tab === 'activos' ? handleToggleSeleccion : undefined}
+                  onAbrirAsignarRepartidor={
+                    tab === 'activos' ? (dom) => setModalAsignarObjetivo([dom]) : undefined
+                  }
+                  onReportarReclamo={(dom) => setDomicilioParaReclamo(dom)}
+                  tiqueteraSugerida={tiqueteraSugerida}
+                  onRedimirTiquetera={async (dom, tiq) => {
+                    setUpdatingId(dom.id);
+                    try {
+                      const res = await redimirDomicilioConTiquetera({
+                        domicilioId: dom.id,
+                        tiqueteraId: tiq.id,
+                        creditosARedimir: 1,
+                        responsableNombre:
+                          usuarioNegocio?.nombre || usuarioNegocio?.email || 'Despacho',
+                      });
+                      createToast(
+                        `🎟️ Tiquetera ${res.tiquetera.codigo} aplicada al domicilio (${res.tiquetera.creditosDisponibles} disp.)`,
+                        'success'
+                      );
+                    } catch (err) {
+                      createToast(
+                        err instanceof Error ? err.message : 'No se pudo aplicar la tiquetera',
+                        'error'
+                      );
+                    } finally {
+                      setUpdatingId(null);
+                    }
+                  }}
+                  ahoraMs={ahoraMs}
+                />
+              );
+            })}
           </div>
         )}
       </div>

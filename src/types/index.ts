@@ -66,6 +66,7 @@ export * from './preciosProveedores';
 export * from './tiemposServicio';
 export * from './pronosticoDemanda';
 export * from './tableroTv';
+export * from './tiquetera';
 
 /**
  * Origen de la venta: punto físico (POS), WhatsApp, Tienda Web o Kiosco de Autoservicio
@@ -258,6 +259,10 @@ export interface Venta {
   bonoCodigo?: string;     // Código único del bono redimido (ej: "BON-2026-ABCD12")
   montoBonoRedimido?: number; // En COP, monto cubierto con saldo del bono/tarjeta prepago
   montoExcedentePagado?: number; // En COP, excedente pagado en efectivo/transferencia si el bono no cubrió el 100%
+  tiqueteraId?: string;    // ID de la tiquetera digital redimida
+  tiqueteraCodigo?: string; // Código único de la tiquetera redimida (ej: "TIQ-2026-ABC123")
+  creditosTiqueteraRedimidos?: number; // Cantidad de comidas descontadas del plan
+  creditosTiqueteraRestantes?: number; // Comidas restantes en la tiquetera tras la redención
   negocioId: string;       // ID del negocio / tenant
 }
 
@@ -297,6 +302,9 @@ export interface Domicilio {
   tiempoObjetivoMin?: number;   // Tiempo objetivo de preparación en cocina (máximo entre ítems)
   cotizacionId?: string;        // Si la comanda proviene de una cotización/evento corporativo
   alergiasComensal?: AlergiasComensal; // Alergias declaradas por el comensal (alerta destacada en KDS)
+  tiqueteraId?: string;         // ID de la tiquetera prepagada aplicada al domicilio
+  tiqueteraCodigo?: string;     // Código de la tiquetera prepagada aplicada
+  creditosTiqueteraRedimidos?: number; // Comidas descontadas de la tiquetera
   negocioId: string;       // ID del negocio / tenant
 }
 

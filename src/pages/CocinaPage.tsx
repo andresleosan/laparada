@@ -11,6 +11,7 @@ import { useInventario } from '@/hooks/useInventario';
 import { useKardex } from '@/hooks/useKardex';
 import { useBitacoraBpm } from '@/hooks/useBitacoraBpm';
 import { useMantenimiento } from '@/hooks/useMantenimiento';
+import { useRecetario } from '@/hooks/useRecetario';
 import { useNegocio } from '@/context/NegocioContext';
 import { getCombos, getProductos } from '@/services/productosService';
 import { KdsHeader } from '@/components/cocina/KdsHeader';
@@ -20,12 +21,13 @@ import { RegistroRapidoBpmModal } from '@/components/bpm/RegistroRapidoBpmModal'
 import { ReportarFallaModal } from '@/components/mantenimiento/ReportarFallaModal';
 import { Control86DrawerModal } from '@/components/control86/Control86DrawerModal';
 import { RendimientoKdsDrawerModal } from '@/components/cocina/RendimientoKdsDrawerModal';
+import { RecetarioKdsDrawerModal } from '@/components/recetario/RecetarioKdsDrawerModal';
 import {
   RegistrarMermaOperativaModal,
   type ComandaContextoMerma,
 } from '@/components/inventario/RegistrarMermaOperativaModal';
 import { getCodigoComanda } from '@/utils/kitchenKds';
-import type { Combo, Domicilio, Producto } from '@/types';
+import type { Combo, Domicilio, ItemVenta, Producto } from '@/types';
 
 function MermaCocinaModalLauncher({
   comandaContexto,
@@ -122,6 +124,37 @@ function FallaEquipoCocinaModalLauncher({ onClose }: { onClose: () => void }) {
   );
 }
 
+function RecetarioCocinaModalLauncher({
+  itemInicial,
+  onClose,
+}: {
+  itemInicial: ItemVenta | null;
+  onClose: () => void;
+}) {
+  let nombreNegocio = 'La Parada';
+  try {
+    const ctx = useNegocio();
+    nombreNegocio = ctx.negocioActual.nombre || 'La Parada';
+  } catch {
+    // Fallback seguro
+  }
+
+  const { items, insumos, movimientosKardex, loading } = useRecetario();
+
+  return (
+    <RecetarioKdsDrawerModal
+      isOpen={true}
+      onClose={onClose}
+      items={items}
+      insumos={insumos}
+      movimientosKardex={movimientosKardex}
+      nombreNegocio={nombreNegocio}
+      itemComandaInicial={itemInicial}
+      loading={loading}
+    />
+  );
+}
+
 export function CocinaPage() {
   const {
     activos,
@@ -163,6 +196,13 @@ export function CocinaPage() {
   const [fallaModalOpen, setFallaModalOpen] = useState(false);
   const [control86ModalOpen, setControl86ModalOpen] = useState(false);
   const [rendimientoModalOpen, setRendimientoModalOpen] = useState(false);
+  const [recetarioKdsState, setRecetarioKdsState] = useState<{
+    isOpen: boolean;
+    itemInicial: ItemVenta | null;
+  }>({
+    isOpen: false,
+    itemInicial: null,
+  });
   const [mermaCocinaState, setMermaCocinaState] = useState<{
     isOpen: boolean;
     comandaContexto: ComandaContextoMerma | null;
@@ -205,6 +245,9 @@ export function CocinaPage() {
         onAbrirReporteFalla={() => setFallaModalOpen(true)}
         onAbrirControl86={() => setControl86ModalOpen(true)}
         onAbrirRendimientoKds={() => setRendimientoModalOpen(true)}
+        onAbrirRecetario={() =>
+          setRecetarioKdsState({ isOpen: true, itemInicial: null })
+        }
         tasaSlaTurnoPct={resumenTurnoKds?.tasaSlaCocinaPct ?? null}
         tiempoPromedioTurnoMin={resumenTurnoKds?.tiempoPromedioCocinaMin ?? null}
         tieneCuelloBotellaTurno={Boolean(
@@ -333,6 +376,9 @@ export function CocinaPage() {
                     onToggleItem={toggleItemPreparado}
                     onAvanzar={avanzarEstadoComanda}
                     onReportarMermaComanda={handleReportarMermaComanda}
+                    onVerFichaItem={(item) =>
+                      setRecetarioKdsState({ isOpen: true, itemInicial: item })
+                    }
                     isLoading={actionLoadingId === comanda.id}
                     estacionFiltro={estacionFiltro}
                     catalogoLookup={catalogoLookup}
@@ -370,6 +416,9 @@ export function CocinaPage() {
                     onToggleItem={toggleItemPreparado}
                     onAvanzar={avanzarEstadoComanda}
                     onReportarMermaComanda={handleReportarMermaComanda}
+                    onVerFichaItem={(item) =>
+                      setRecetarioKdsState({ isOpen: true, itemInicial: item })
+                    }
                     isLoading={actionLoadingId === comanda.id}
                     estacionFiltro={estacionFiltro}
                     catalogoLookup={catalogoLookup}
@@ -409,6 +458,9 @@ export function CocinaPage() {
                     onDevolver={devolverACocina}
                     onMarcarEntregado={marcarEntregada}
                     onReportarMermaComanda={handleReportarMermaComanda}
+                    onVerFichaItem={(item) =>
+                      setRecetarioKdsState({ isOpen: true, itemInicial: item })
+                    }
                     isLoading={actionLoadingId === comanda.id}
                     estacionFiltro={estacionFiltro}
                     catalogoLookup={catalogoLookup}
@@ -435,6 +487,9 @@ export function CocinaPage() {
               onDevolver={devolverACocina}
               onMarcarEntregado={marcarEntregada}
               onReportarMermaComanda={handleReportarMermaComanda}
+              onVerFichaItem={(item) =>
+                setRecetarioKdsState({ isOpen: true, itemInicial: item })
+              }
               isLoading={actionLoadingId === comanda.id}
               estacionFiltro={estacionFiltro}
               catalogoLookup={catalogoLookup}
@@ -474,6 +529,15 @@ export function CocinaPage() {
           isOpen={rendimientoModalOpen}
           onClose={() => setRendimientoModalOpen(false)}
           resumen={resumenTurnoKds}
+        />
+      )}
+
+      {recetarioKdsState.isOpen && (
+        <RecetarioCocinaModalLauncher
+          itemInicial={recetarioKdsState.itemInicial}
+          onClose={() =>
+            setRecetarioKdsState({ isOpen: false, itemInicial: null })
+          }
         />
       )}
     </div>

@@ -104,6 +104,8 @@
     { "collectionGroup": "movimientos_tiqueteras", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "negocioId", "order": "ASCENDING" }, { "fieldPath": "fecha", "order": "DESCENDING" }] },
     { "collectionGroup": "movimientos_tiqueteras", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "negocioId", "order": "ASCENDING" }, { "fieldPath": "tiqueteraId", "order": "ASCENDING" }, { "fieldPath": "fecha", "order": "DESCENDING" }] },
     { "collectionGroup": "movimientos_tiqueteras", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "negocioId", "order": "ASCENDING" }, { "fieldPath": "fechaIso", "order": "DESCENDING" }, { "fieldPath": "fecha", "order": "DESCENDING" }] },
+    { "collectionGroup": "fichas_tecnicas_cocina", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "negocioId", "order": "ASCENDING" }, { "fieldPath": "actualizadoEn", "order": "DESCENDING" }] },
+    { "collectionGroup": "fichas_tecnicas_cocina", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "negocioId", "order": "ASCENDING" }, { "fieldPath": "tipoEntidad", "order": "ASCENDING" }, { "fieldPath": "entidadNombre", "order": "ASCENDING" }] },
     { "collectionGroup": "negocios", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "estado", "order": "ASCENDING" }, { "fieldPath": "creadoEn", "order": "DESCENDING" }] }
   ],
   "fieldOverrides": []

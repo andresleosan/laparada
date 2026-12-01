@@ -43,6 +43,7 @@ describe('frontera multi-tenant', () => {
     expect(firestoreRules).toContain('get(userProfilePath()).data.negocioId == negocioId');
     expect(firestoreRules).toContain('request.resource.data.negocioId == resource.data.negocioId');
     expect(firestoreRules).toContain('isValidOperationalControl86Update()');
+    expect(firestoreRules).toContain('match /fichas_tecnicas_cocina/{fichaId}');
     expect(storageRules).toContain('transferencias/{negocioId}/{allPaths=**}');
   });
 
@@ -84,6 +85,7 @@ describe('frontera multi-tenant', () => {
       'src/services/preciosProveedoresService.ts',
       'src/services/control86Service.ts',
       'src/services/tiqueterasService.ts',
+      'src/services/recetarioService.ts',
     ];
 
     for (const service of scopedServices) {

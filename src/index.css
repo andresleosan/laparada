@@ -531,7 +531,9 @@ button {
   #cotizacion-propuesta-impresion,
   #cotizacion-propuesta-impresion *,
   #bono-tarjeta-impresion,
-  #bono-tarjeta-impresion * {
+  #bono-tarjeta-impresion *,
+  #ficha-tecnica-cocina-impresion,
+  #ficha-tecnica-cocina-impresion * {
     visibility: visible;
   }
 
@@ -572,7 +574,8 @@ button {
     border: 1px dashed #333333 !important;
   }
 
-  #cotizacion-propuesta-impresion {
+  #cotizacion-propuesta-impresion,
+  #ficha-tecnica-cocina-impresion {
     position: absolute;
     left: 0;
     top: 0;

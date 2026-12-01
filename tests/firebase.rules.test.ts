@@ -2111,4 +2111,85 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant de Histórico 
     await assertFails(deleteDoc(tiqRefA));
     await assertSucceeds(deleteDoc(doc(adminADb, 'tiqueteras_comidas', 'tiq-a1')));
   });
+
+  it('protege /fichas_tecnicas_cocina con lectura por miembros del tenant (incluido cocinero), escritura solo admin y versionado monotónico', async () => {
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com', 'activo', 'admin');
+    await seedTenant('tenantA', 'cocinero-a', 'cocinero-a@example.com', 'activo', 'cocinero');
+    await seedTenant('tenantB', 'admin-b', 'admin-b@example.com', 'activo', 'admin');
+
+    const adminADb = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
+    const cocineroADb = testEnv.authenticatedContext('cocinero-a', { email: 'cocinero-a@example.com' }).firestore();
+    const adminBDb = testEnv.authenticatedContext('admin-b', { email: 'admin-b@example.com' }).firestore();
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+
+    const baseFicha = {
+      negocioId: 'tenantA',
+      tipoEntidad: 'producto',
+      entidadId: 'prod-tequeno',
+      entidadNombre: 'Tequeño Tradicional x6',
+      estacionCocina: 'fritura',
+      dificultad: 'basica',
+      porcionesBase: 1,
+      unidadRendimiento: 'porciones',
+      tiempoMiseEnPlaceMin: 3,
+      tiempoCoccionMin: 5,
+      temperaturaCoccionMinC: 175,
+      temperaturaCoccionMaxC: 185,
+      temperaturaConservacionC: 4,
+      vidaUtilHoras: 24,
+      equiposUtensilios: ['Freidora', 'Pinzas'],
+      pasos: [
+        {
+          orden: 1,
+          titulo: 'Fritura controlada',
+          instruccion: 'Sumergir en aceite a 180 °C hasta dorar parejo.',
+          duracionMin: 4,
+          temperaturaC: 180,
+          puntoCriticoControl: true,
+          notaControl: 'Verificar temperatura interna >= 74 °C',
+        },
+      ],
+      emplatado: {
+        vajillaEmpaqueSalon: 'Canasta metálica con papel antigrasa',
+        empaqueDomicilio: 'Caja kraft ventilada',
+        guarnicionDecoracion: 'Salsa tártara aparte 30 g',
+        temperaturaServicioC: 70,
+        pesoPorcionGramos: 240,
+      },
+      puntosClaveChef: 'Escurrir 20 segundos antes de servir.',
+      version: 1,
+      actualizadoPor: 'Admin A',
+      creadoEn: new Date('2026-12-01T12:00:00Z'),
+      actualizadoEn: new Date('2026-12-01T12:00:00Z'),
+    };
+
+    const fichaRefA = doc(adminADb, 'fichas_tecnicas_cocina', 'tenantA__producto__prod-tequeno');
+    const fichaRefCocinero = doc(cocineroADb, 'fichas_tecnicas_cocina', 'tenantA__producto__prod-tequeno');
+
+    // Cocinero no puede crear; admin sí
+    await assertFails(setDoc(fichaRefCocinero, baseFicha));
+    await assertFails(setDoc(fichaRefA, { ...baseFicha, id: 'ficha-fake' }));
+    await assertFails(setDoc(fichaRefA, { ...baseFicha, tipoEntidad: 'invalido' }));
+    await assertSucceeds(setDoc(fichaRefA, baseFicha));
+
+    // Cocinero puede leer su propia ficha; otro tenant y anónimo no pueden leer ni escribir
+    await assertSucceeds(getDoc(fichaRefCocinero));
+    await assertFails(getDoc(doc(adminBDb, 'fichas_tecnicas_cocina', 'tenantA__producto__prod-tequeno')));
+    await assertFails(getDoc(doc(anonDb, 'fichas_tecnicas_cocina', 'tenantA__producto__prod-tequeno')));
+    await assertFails(setDoc(doc(adminBDb, 'fichas_tecnicas_cocina', 'tenantA__producto__prod-tequeno'), baseFicha));
+
+    // Actualización por admin incrementa versión; prohíbe bajar versión o alterar entidadId; cocinero no puede actualizar ni eliminar
+    await assertSucceeds(
+      updateDoc(fichaRefA, {
+        version: 2,
+        tiempoCoccionMin: 6,
+        actualizadoEn: new Date('2026-12-01T13:00:00Z'),
+      })
+    );
+    await assertFails(updateDoc(fichaRefA, { version: 1 }));
+    await assertFails(updateDoc(fichaRefA, { entidadId: 'otro-producto', version: 3 }));
+    await assertFails(updateDoc(fichaRefCocinero, { version: 3, tiempoCoccionMin: 7 }));
+    await assertFails(deleteDoc(fichaRefCocinero));
+    await assertSucceeds(deleteDoc(fichaRefA));
+  });
 });

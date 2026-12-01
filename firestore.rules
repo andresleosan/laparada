@@ -2117,6 +2117,194 @@ service cloud.firestore {
       allow delete: if canAdminDeleteTenantDocument();
     }
 
+    // ===============================================================
+    // Recetario Digital, Fichas Técnicas de Cocina y SOP
+    // ===============================================================
+    // Colección privada aislada por negocioId:
+    // - Lectura permitida para todos los miembros activos del tenant (incluido cocinero)
+    // - Escritura y eliminación restringidas a administradores del tenant
+    function isValidOptionalStringFichaTecnica(field, maxLen) {
+      return !(field in request.resource.data)
+        || (
+          request.resource.data[field] is string
+          && request.resource.data[field].size() <= maxLen
+        );
+    }
+
+    function isValidOptionalTimestampFichaTecnica(field) {
+      return !(field in request.resource.data)
+        || request.resource.data[field] is timestamp;
+    }
+
+    function isValidOptionalNumberRangeFichaTecnica(field, minVal, maxVal) {
+      return !(field in request.resource.data)
+        || (
+          request.resource.data[field] is number
+          && request.resource.data[field] >= minVal
+          && request.resource.data[field] <= maxVal
+        );
+    }
+
+    function isValidEstandarEmplatadoFichaTecnica(emplatado) {
+      return emplatado is map
+        && emplatado.keys().hasOnly([
+          'vajillaEmpaqueSalon',
+          'empaqueDomicilio',
+          'guarnicionDecoracion',
+          'temperaturaServicioC',
+          'pesoPorcionGramos',
+          'notasPresentacion'
+        ])
+        && (
+          !('vajillaEmpaqueSalon' in emplatado)
+          || (emplatado.vajillaEmpaqueSalon is string && emplatado.vajillaEmpaqueSalon.size() <= 300)
+        )
+        && (
+          !('empaqueDomicilio' in emplatado)
+          || (emplatado.empaqueDomicilio is string && emplatado.empaqueDomicilio.size() <= 300)
+        )
+        && (
+          !('guarnicionDecoracion' in emplatado)
+          || (emplatado.guarnicionDecoracion is string && emplatado.guarnicionDecoracion.size() <= 300)
+        )
+        && (
+          !('temperaturaServicioC' in emplatado)
+          || (
+            emplatado.temperaturaServicioC is number
+            && emplatado.temperaturaServicioC >= -40
+            && emplatado.temperaturaServicioC <= 300
+          )
+        )
+        && (
+          !('pesoPorcionGramos' in emplatado)
+          || (
+            emplatado.pesoPorcionGramos is number
+            && emplatado.pesoPorcionGramos >= 0
+            && emplatado.pesoPorcionGramos <= 50000
+          )
+        )
+        && (
+          !('notasPresentacion' in emplatado)
+          || (emplatado.notasPresentacion is string && emplatado.notasPresentacion.size() <= 800)
+        );
+    }
+
+    function isValidFichaTecnicaCommon() {
+      return !request.resource.data.keys().hasAny(['id'])
+        && request.resource.data.keys().hasOnly([
+          'negocioId',
+          'tipoEntidad',
+          'entidadId',
+          'entidadNombre',
+          'estacionCocina',
+          'dificultad',
+          'porcionesBase',
+          'unidadRendimiento',
+          'tiempoMiseEnPlaceMin',
+          'tiempoCoccionMin',
+          'temperaturaCoccionMinC',
+          'temperaturaCoccionMaxC',
+          'temperaturaConservacionC',
+          'vidaUtilHoras',
+          'equiposUtensilios',
+          'pasos',
+          'emplatado',
+          'puntosClaveChef',
+          'version',
+          'actualizadoPor',
+          'creadoEn',
+          'actualizadoEn'
+        ])
+        && request.resource.data.keys().hasAll([
+          'negocioId',
+          'tipoEntidad',
+          'entidadId',
+          'entidadNombre',
+          'dificultad',
+          'porcionesBase',
+          'unidadRendimiento',
+          'tiempoMiseEnPlaceMin',
+          'tiempoCoccionMin',
+          'equiposUtensilios',
+          'pasos',
+          'emplatado',
+          'version'
+        ])
+        && request.resource.data.tipoEntidad in ['producto', 'combo', 'sub_receta']
+        && request.resource.data.entidadId is string
+        && request.resource.data.entidadId.size() >= 1
+        && request.resource.data.entidadId.size() <= 160
+        && request.resource.data.entidadNombre is string
+        && request.resource.data.entidadNombre.size() >= 1
+        && request.resource.data.entidadNombre.size() <= 180
+        && (
+          !('estacionCocina' in request.resource.data)
+          || request.resource.data.estacionCocina in [
+            'fritura',
+            'plancha',
+            'bebidas_barra',
+            'armado',
+            'general'
+          ]
+        )
+        && request.resource.data.dificultad in ['basica', 'intermedia', 'avanzada']
+        && request.resource.data.porcionesBase is number
+        && request.resource.data.porcionesBase > 0
+        && request.resource.data.porcionesBase <= 500
+        && request.resource.data.unidadRendimiento is string
+        && request.resource.data.unidadRendimiento.size() >= 1
+        && request.resource.data.unidadRendimiento.size() <= 40
+        && request.resource.data.tiempoMiseEnPlaceMin is number
+        && request.resource.data.tiempoMiseEnPlaceMin >= 0
+        && request.resource.data.tiempoMiseEnPlaceMin <= 600
+        && request.resource.data.tiempoCoccionMin is number
+        && request.resource.data.tiempoCoccionMin >= 0
+        && request.resource.data.tiempoCoccionMin <= 600
+        && isValidOptionalNumberRangeFichaTecnica('temperaturaCoccionMinC', -40, 300)
+        && isValidOptionalNumberRangeFichaTecnica('temperaturaCoccionMaxC', -40, 300)
+        && isValidOptionalNumberRangeFichaTecnica('temperaturaConservacionC', -40, 100)
+        && isValidOptionalNumberRangeFichaTecnica('vidaUtilHoras', 0, 720)
+        && request.resource.data.equiposUtensilios is list
+        && request.resource.data.equiposUtensilios.size() <= 25
+        && request.resource.data.pasos is list
+        && request.resource.data.pasos.size() >= 1
+        && request.resource.data.pasos.size() <= 30
+        && isValidEstandarEmplatadoFichaTecnica(request.resource.data.emplatado)
+        && isValidOptionalStringFichaTecnica('puntosClaveChef', 1500)
+        && isValidOptionalStringFichaTecnica('actualizadoPor', 120)
+        && request.resource.data.version is int
+        && request.resource.data.version >= 1
+        && request.resource.data.version <= 10000
+        && isValidOptionalTimestampFichaTecnica('creadoEn')
+        && isValidOptionalTimestampFichaTecnica('actualizadoEn');
+    }
+
+    function isValidFichaTecnicaCreate() {
+      return isValidFichaTecnicaCommon()
+        && request.resource.data.version == 1;
+    }
+
+    function isValidFichaTecnicaUpdate() {
+      return isValidFichaTecnicaCommon()
+        && request.resource.data.negocioId == resource.data.negocioId
+        && request.resource.data.tipoEntidad == resource.data.tipoEntidad
+        && request.resource.data.entidadId == resource.data.entidadId
+        && (
+          (!('creadoEn' in resource.data) && !('creadoEn' in request.resource.data))
+          || (('creadoEn' in resource.data) && request.resource.data.creadoEn == resource.data.creadoEn)
+        )
+        && request.resource.data.version >= resource.data.version;
+    }
+
+    match /fichas_tecnicas_cocina/{fichaId} {
+      allow read: if canReadTenantDocument();
+      allow create: if canAdminCreateTenantDocument()
+        && isValidFichaTecnicaCreate();
+      allow update: if canAdminUpdateTenantDocument()
+        && isValidFichaTecnicaUpdate();
+      allow delete: if canAdminDeleteTenantDocument();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

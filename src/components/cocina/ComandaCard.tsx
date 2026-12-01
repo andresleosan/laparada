@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Check,
   CheckCircle2,
   Clock,
@@ -13,7 +14,13 @@ import {
   Tablet,
   Truck,
 } from 'lucide-react';
-import type { CatalogoCocinaRef, Domicilio, EstacionFiltro, PerfilDietetico } from '@/types';
+import type {
+  CatalogoCocinaRef,
+  Domicilio,
+  EstacionFiltro,
+  ItemVenta,
+  PerfilDietetico,
+} from '@/types';
 import {
   detectarConflictosAlergia,
   formatearAlergenos,
@@ -42,6 +49,7 @@ export interface ComandaCardProps {
   onDevolver?: (comandaId: string) => void;
   onMarcarEntregado?: (comandaId: string) => void;
   onReportarMermaComanda?: (comanda: Domicilio) => void;
+  onVerFichaItem?: (item: ItemVenta) => void;
   isLoading?: boolean;
   estacionFiltro?: EstacionFiltro;
   catalogoLookup?: Map<string, CatalogoCocinaRef>;
@@ -57,6 +65,7 @@ export const ComandaCard = ({
   onDevolver,
   onMarcarEntregado,
   onReportarMermaComanda,
+  onVerFichaItem,
   isLoading = false,
   estacionFiltro = 'todas',
   catalogoLookup,
@@ -228,90 +237,104 @@ export const ComandaCard = ({
               const conflictoItem = conflictos.find((c) => c.itemIndex === idx);
               return (
                 <li key={`${item.nombre}-${idx}`}>
-                  <button
-                    type="button"
-                    onClick={() => onToggleItem(comanda.id, idx)}
-                    aria-pressed={preparado}
-                    className={`w-full flex items-center justify-between gap-2 rounded-xl border p-2 text-left min-h-[44px] transition-colors ${
-                      preparado
-                        ? 'border-emerald-600/50 bg-emerald-950/40 text-emerald-300'
-                        : conflictoItem
-                          ? 'border-red-500 bg-red-950/30 hover:bg-red-950/50 text-white'
-                          : coincideEstacion
-                            ? 'border-white/10 bg-neutral-800/80 hover:bg-neutral-800 text-white'
-                            : 'border-white/5 bg-neutral-900/50 text-neutral-400 opacity-55 hover:opacity-85'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <span
-                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border text-xs font-black ${
-                          preparado
-                            ? 'border-emerald-500 bg-emerald-500 text-black'
-                            : 'border-gold-400/60 bg-gold-400/20 text-gold-400'
-                        }`}
-                      >
-                        {preparado ? <Check className="h-4 w-4" /> : `${item.cantidad}×`}
-                      </span>
-                      <div className="min-w-0 flex-1">
+                  <div className="flex items-stretch gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onToggleItem(comanda.id, idx)}
+                      aria-pressed={preparado}
+                      className={`flex-1 flex items-center justify-between gap-2 rounded-xl border p-2 text-left min-h-[44px] transition-colors ${
+                        preparado
+                          ? 'border-emerald-600/50 bg-emerald-950/40 text-emerald-300'
+                          : conflictoItem
+                            ? 'border-red-500 bg-red-950/30 hover:bg-red-950/50 text-white'
+                            : coincideEstacion
+                              ? 'border-white/10 bg-neutral-800/80 hover:bg-neutral-800 text-white'
+                              : 'border-white/5 bg-neutral-900/50 text-neutral-400 opacity-55 hover:opacity-85'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         <span
-                          className={`text-sm font-bold block ${
-                            preparado ? 'line-through text-neutral-400' : 'text-white'
+                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border text-xs font-black ${
+                            preparado
+                              ? 'border-emerald-500 bg-emerald-500 text-black'
+                              : 'border-gold-400/60 bg-gold-400/20 text-gold-400'
                           }`}
                         >
-                          {item.nombre}
+                          {preparado ? <Check className="h-4 w-4" /> : `${item.cantidad}×`}
                         </span>
-
-                        {conflictoItem && (
-                          <span className="mt-1 inline-flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">
-                            ⚠ {formatearAlergenos(conflictoItem.alergenos)}
-                          </span>
-                        )}
-
-                        {/* Modificadores y términos de cocina visibles */}
-                        {item.modificadores && item.modificadores.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {item.modificadores.map((m) => (
-                              <span
-                                key={m}
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${
-                                  preparado
-                                    ? 'bg-neutral-800 text-neutral-400 border-neutral-700'
-                                    : 'bg-amber-400/20 text-amber-300 border-amber-400/40'
-                                }`}
-                              >
-                                {m}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {item.notas && (
-                          <p
-                            className={`text-[11px] font-medium mt-0.5 italic ${
-                              preparado ? 'text-neutral-500' : 'text-amber-200'
+                        <div className="min-w-0 flex-1">
+                          <span
+                            className={`text-sm font-bold block ${
+                              preparado ? 'line-through text-neutral-400' : 'text-white'
                             }`}
                           >
-                            Nota: {item.notas}
-                          </p>
+                            {item.nombre}
+                          </span>
+
+                          {conflictoItem && (
+                            <span className="mt-1 inline-flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              ⚠ {formatearAlergenos(conflictoItem.alergenos)}
+                            </span>
+                          )}
+
+                          {/* Modificadores y términos de cocina visibles */}
+                          {item.modificadores && item.modificadores.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {item.modificadores.map((m) => (
+                                <span
+                                  key={m}
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${
+                                    preparado
+                                      ? 'bg-neutral-800 text-neutral-400 border-neutral-700'
+                                      : 'bg-amber-400/20 text-amber-300 border-amber-400/40'
+                                  }`}
+                                >
+                                  {m}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {item.notas && (
+                            <p
+                              className={`text-[11px] font-medium mt-0.5 italic ${
+                                preparado ? 'text-neutral-500' : 'text-amber-200'
+                              }`}
+                            >
+                              Nota: {item.notas}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${metaEstacion.badgeClass}`}
+                        >
+                          <span aria-hidden="true">{metaEstacion.emoji}</span>
+                          <span>{metaEstacion.shortLabel}</span>
+                          <span className="opacity-80">· {tiempoItemMin}m</span>
+                        </span>
+                        {item.tipo === 'combo' && (
+                          <span className="text-[10px] font-bold uppercase rounded bg-neutral-700/80 px-1.5 py-0.5 text-neutral-300">
+                            Combo
+                          </span>
                         )}
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${metaEstacion.badgeClass}`}
+                    {onVerFichaItem && (
+                      <button
+                        type="button"
+                        onClick={() => onVerFichaItem(item)}
+                        title={`Ver ficha técnica SOP de ${item.nombre}`}
+                        aria-label={`Ver ficha técnica SOP de ${item.nombre}`}
+                        className="flex min-h-[44px] w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-950/35 text-emerald-300 hover:bg-emerald-900/50 transition-colors"
                       >
-                        <span aria-hidden="true">{metaEstacion.emoji}</span>
-                        <span>{metaEstacion.shortLabel}</span>
-                        <span className="opacity-80">· {tiempoItemMin}m</span>
-                      </span>
-                      {item.tipo === 'combo' && (
-                        <span className="text-[10px] font-bold uppercase rounded bg-neutral-700/80 px-1.5 py-0.5 text-neutral-300">
-                          Combo
-                        </span>
-                      )}
-                    </div>
-                  </button>
+                        <BookOpen className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}

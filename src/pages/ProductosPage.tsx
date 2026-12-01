@@ -1,6 +1,13 @@
 import { useEffect, useState, useMemo, type ReactNode } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
-import type { Producto, Combo, ItemIngenieriaMenu } from '@/types';
+import type {
+  Combo,
+  FichaTecnicaCocina,
+  GuardarFichaTecnicaInput,
+  ItemCatalogoRecetario,
+  ItemIngenieriaMenu,
+  Producto,
+} from '@/types';
 import { useProductos } from '@/hooks/useProductos';
 import { useInventario } from '@/hooks/useInventario';
 import { useKardex } from '@/hooks/useKardex';
@@ -38,6 +45,13 @@ import {
   Control86Board,
 } from '@/components/control86';
 import { TableroTvConfigPanel } from '@/components/tableroTv';
+import { EditarFichaTecnicaModal } from '@/components/recetario/EditarFichaTecnicaModal';
+import {
+  eliminarFichaTecnica,
+  guardarFichaTecnica,
+  onFichasTecnicasChange,
+} from '@/services/recetarioService';
+import { construirCatalogoRecetario } from '@/utils/recetarioUtils';
 import {
   calcularResumenTablero86,
   evaluarDisponibilidadItem86,
@@ -47,6 +61,7 @@ import { formatCOP } from '@/utils/formatCOP';
 import {
   AlertCircle,
   Ban,
+  BookOpen,
   ChefHat,
   Edit,
   Eye,
@@ -163,8 +178,30 @@ function SafeProduccionBaseLink({
   );
 }
 
+function SafeRecetarioLink({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return (
+      <Link to="/recetario" className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href="/recetario" className={className}>
+      {children}
+    </a>
+  );
+}
+
 export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabType } = {}) {
-  const { negocioActual } = useNegocio();
+  const { negocioActual, usuarioNegocio, esSuperAdmin } = useNegocio();
   const { categorias: categoriasDB } = useCategorias();
   const ahora = useHoraActual();
   const [tab, setTab] = useState<TabType>(() => {
@@ -186,10 +223,57 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
   const [editingProducto, setEditingProducto] = useState<Producto | null>(null);
   const [editingCombo, setEditingCombo] = useState<Combo | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
-  
+  const [fichasTecnicas, setFichasTecnicas] = useState<FichaTecnicaCocina[]>([]);
+  const [editingFichaItem, setEditingFichaItem] = useState<ItemCatalogoRecetario | null>(null);
+  const [savingFicha, setSavingFicha] = useState(false);
+
   const { productos, combos: combosFiltered, loading, error, refresh } = useProductos();
   const { insumos } = useInventario();
   const { movimientos: movimientosKardex } = useKardex({ insumos, limite: 300 });
+
+  useEffect(() => {
+    const unsub = onFichasTecnicasChange(
+      negocioActual.id,
+      (lista) => setFichasTecnicas(lista),
+      () => {}
+    );
+    return () => unsub();
+  }, [negocioActual.id]);
+
+  const recetarioPorClave = useMemo(() => {
+    const lista = construirCatalogoRecetario({
+      productos,
+      combos: combosFiltered,
+      insumos,
+      movimientosKardex,
+      fichas: fichasTecnicas,
+    });
+    return new Map(lista.map((it) => [it.clave, it]));
+  }, [productos, combosFiltered, insumos, movimientosKardex, fichasTecnicas]);
+
+  const handleGuardarFichaSop = async (input: GuardarFichaTecnicaInput) => {
+    setSavingFicha(true);
+    try {
+      await guardarFichaTecnica(negocioActual.id, input, {
+        nombre: usuarioNegocio?.nombre || 'Administrador',
+        rol: usuarioNegocio?.rol || (esSuperAdmin ? 'superadmin' : 'admin'),
+      });
+    } finally {
+      setSavingFicha(false);
+    }
+  };
+
+  const handleEliminarFichaSop = async (fichaId: string) => {
+    setSavingFicha(true);
+    try {
+      await eliminarFichaTecnica(negocioActual.id, fichaId, {
+        nombre: usuarioNegocio?.nombre || 'Administrador',
+        rol: usuarioNegocio?.rol || (esSuperAdmin ? 'superadmin' : 'admin'),
+      });
+    } finally {
+      setSavingFicha(false);
+    }
+  };
 
   const resumenCosteoCatalogo = useMemo(() => {
     return construirMatrizIngenieriaMenu({
@@ -485,6 +569,11 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
               <span>Producción Base ({subRecetasCount})</span>
             </SafeProduccionBaseLink>
 
+            <SafeRecetarioLink className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-950/50 transition-colors">
+              <BookOpen size={15} aria-hidden="true" />
+              <span>Recetario &amp; SOP ({fichasTecnicas.length})</span>
+            </SafeRecetarioLink>
+
             <button
               type="button"
               onClick={() => setTab('control86')}
@@ -746,6 +835,15 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                         <ChefHat className="mr-1 inline h-3 w-3" aria-hidden="true" /> Receta ({producto.receta.length} insumos)
                       </span>
                     )}
+                    {(() => {
+                      const itemSop = recetarioPorClave.get(`producto:${producto.id}`);
+                      if (!itemSop?.tieneSopCompleto) return null;
+                      return (
+                        <span className="text-[10px] font-bold text-emerald-300 bg-neutral-950/85 border border-emerald-500/40 px-2 py-0.5 rounded-md w-fit mb-1 backdrop-blur-xs">
+                          <BookOpen className="mr-1 inline h-3 w-3" aria-hidden="true" /> SOP · {itemSop.cantidadPasos} pasos
+                        </span>
+                      );
+                    })()}
                     {producto.recetaEmpaque && producto.recetaEmpaque.length > 0 && (() => {
                       const costoEmp = calcularCostoRecetaEmpaque(
                         producto.recetaEmpaque,
@@ -834,7 +932,7 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                     >
                       Disponible
                     </Badge>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-4 gap-1">
                       <Button
                         size="sm"
                         variant="secondary"
@@ -846,6 +944,19 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                         className="h-11 w-full p-2"
                       >
                         {producto.disponible ? <Eye size={16} /> : <EyeOff size={16} />}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const itemSop = recetarioPorClave.get(`producto:${producto.id}`);
+                          if (itemSop) setEditingFichaItem(itemSop);
+                        }}
+                        title="Ficha técnica SOP"
+                        aria-label={`Ficha técnica SOP de ${producto.nombre}`}
+                        className="h-11 w-full p-2"
+                      >
+                        <BookOpen size={16} />
                       </Button>
                       <Button
                         size="sm"
@@ -960,6 +1071,15 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                           <ChefHat className="mr-0.5 inline h-2.5 w-2.5" aria-hidden="true" /> +{combo.receta.length} insumos
                         </span>
                       )}
+                      {(() => {
+                        const comboSop = recetarioPorClave.get(`combo:${combo.id}`);
+                        if (!comboSop?.tieneSopCompleto) return null;
+                        return (
+                          <span className="text-[10px] font-bold text-emerald-300 bg-neutral-950/85 border border-emerald-500/40 px-1.5 py-0.5 rounded backdrop-blur-xs">
+                            <BookOpen className="mr-0.5 inline h-2.5 w-2.5" aria-hidden="true" /> SOP · {comboSop.cantidadPasos} pasos
+                          </span>
+                        );
+                      })()}
                       {combo.recetaEmpaque && combo.recetaEmpaque.length > 0 && (() => {
                         const costoEmp = calcularCostoRecetaEmpaque(
                           combo.recetaEmpaque,
@@ -1037,7 +1157,7 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                     >
                       Disponible
                     </Badge>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-4 gap-1">
                       <Button
                         size="sm"
                         variant="secondary"
@@ -1049,6 +1169,19 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
                         className="h-11 w-full p-2"
                       >
                         {combo.disponible ? <Eye size={16} /> : <EyeOff size={16} />}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const comboSop = recetarioPorClave.get(`combo:${combo.id}`);
+                          if (comboSop) setEditingFichaItem(comboSop);
+                        }}
+                        title="Ficha técnica SOP"
+                        aria-label={`Ficha técnica SOP de ${combo.nombre}`}
+                        className="h-11 w-full p-2"
+                      >
+                        <BookOpen size={16} />
                       </Button>
                       <Button
                         size="sm"
@@ -1111,6 +1244,15 @@ export function ProductosPage({ defaultTab = 'productos' }: { defaultTab?: TabTy
       <CategoriasModal
         isOpen={categoriasModalOpen}
         onClose={() => setCategoriasModalOpen(false)}
+      />
+
+      <EditarFichaTecnicaModal
+        isOpen={Boolean(editingFichaItem)}
+        onClose={() => setEditingFichaItem(null)}
+        item={editingFichaItem}
+        saving={savingFicha}
+        onSave={handleGuardarFichaSop}
+        onDelete={handleEliminarFichaSop}
       />
     </div>
   );

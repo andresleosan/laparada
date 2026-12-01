@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   Bike,
+  BookOpen,
   Bot,
   Boxes,
   Briefcase,
@@ -175,6 +176,15 @@ const navigationGroups: AdminNavigationGroup[] = [
         icon: Flame,
         aliases: ['/kds'],
         badgeKey: 'cocina',
+      },
+      {
+        path: '/recetario',
+        title: 'Recetario y Fichas SOP',
+        shortTitle: 'Recetario',
+        description: 'Fichas técnicas paso a paso, escalador 1x–20x, PCC y emplatado.',
+        section: 'Operación',
+        icon: BookOpen,
+        aliases: ['/fichas-tecnicas', '/sop-cocina', '/recetas-cocina'],
       },
       {
         path: '/bpm',

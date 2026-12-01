@@ -49,6 +49,7 @@ const CajaTurnoPage = lazy(() => import('@/pages/CajaTurnoPage').then((module) =
 const BitacoraBpmPage = lazy(() => import('@/pages/BitacoraBpmPage').then((module) => ({ default: module.BitacoraBpmPage })));
 const MantenimientoPage = lazy(() => import('@/pages/MantenimientoPage').then((module) => ({ default: module.MantenimientoPage })));
 const ReclamosPage = lazy(() => import('@/pages/ReclamosPage').then((module) => ({ default: module.ReclamosPage })));
+const RecetarioPage = lazy(() => import('@/pages/RecetarioPage').then((module) => ({ default: module.RecetarioPage })));
 
 function LoadingSpinner() {
   return (
@@ -110,6 +111,10 @@ function ProtectedLayout() {
             <Route path="/admin" element={defaultHome} />
             <Route path="/cocina" element={<CocinaPage />} />
             <Route path="/kds" element={<CocinaPage />} />
+            <Route path="/recetario" element={<RecetarioPage />} />
+            <Route path="/fichas-tecnicas" element={<RecetarioPage />} />
+            <Route path="/sop-cocina" element={<RecetarioPage />} />
+            <Route path="/recetas-cocina" element={<RecetarioPage />} />
             <Route path="/bpm" element={<BitacoraBpmPage />} />
             <Route path="/sanidad" element={<BitacoraBpmPage />} />
             <Route path="/temperaturas" element={<BitacoraBpmPage />} />

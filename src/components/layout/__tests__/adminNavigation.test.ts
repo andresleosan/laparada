@@ -375,4 +375,23 @@ describe('adminNavigation', () => {
     expect(isAdminRouteActive('/horas-pico', '/reportes')).toBe(true);
     expect(isAdminRouteActive('/rendimiento-cocina', '/reportes')).toBe(true);
   });
+
+  it('reconoce Recetario y Fichas SOP en Operación y sus alias para cocinero, cajero y admin', () => {
+    expect(getAdminRouteMeta('/recetario')).toMatchObject({
+      path: '/recetario',
+      title: 'Recetario y Fichas SOP',
+      shortTitle: 'Recetario',
+      section: 'Operación',
+    });
+    expect(isAdminRouteActive('/fichas-tecnicas', '/recetario')).toBe(true);
+    expect(isAdminRouteActive('/sop-cocina', '/recetario')).toBe(true);
+    expect(isAdminRouteActive('/recetas-cocina', '/recetario')).toBe(true);
+
+    const cookPaths = getVisibleAdminNavigation({
+      isAdmin: false,
+      isSuperAdmin: false,
+      isCook: true,
+    }).flatMap((g) => g.items.map((i) => i.path));
+    expect(cookPaths).toContain('/recetario');
+  });
 });

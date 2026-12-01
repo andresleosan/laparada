@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Ban,
   Bell,
+  BookOpen,
   Clock,
   Flame,
   Gauge,
@@ -30,6 +31,7 @@ export interface KdsHeaderProps {
   onAbrirReporteFalla?: () => void;
   onAbrirControl86?: () => void;
   onAbrirRendimientoKds?: () => void;
+  onAbrirRecetario?: () => void;
   tasaSlaTurnoPct?: number | null;
   tiempoPromedioTurnoMin?: number | null;
   tieneCuelloBotellaTurno?: boolean;
@@ -51,6 +53,7 @@ export const KdsHeader = ({
   onAbrirReporteFalla,
   onAbrirControl86,
   onAbrirRendimientoKds,
+  onAbrirRecetario,
   tasaSlaTurnoPct = null,
   tiempoPromedioTurnoMin = null,
   tieneCuelloBotellaTurno = false,
@@ -182,6 +185,18 @@ export const KdsHeader = ({
                   {cantidadEn86 > 0 ? cantidadEn86 : `!${cantidadUltimasPorciones}`}
                 </span>
               )}
+            </button>
+          )}
+
+          {onAbrirRecetario && (
+            <button
+              type="button"
+              onClick={onAbrirRecetario}
+              aria-label="Abrir Recetario Digital y Fichas SOP en cocina"
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/35 hover:bg-emerald-900/45 active:scale-[0.98] px-3 py-2 text-xs font-bold text-emerald-200 min-h-[44px] transition-colors"
+            >
+              <BookOpen className="h-4 w-4 text-emerald-300" aria-hidden="true" />
+              <span>Recetario SOP</span>
             </button>
           )}
 

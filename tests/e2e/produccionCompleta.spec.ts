@@ -2381,4 +2381,132 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     expect(fbRes.status()).toBe(200);
     expect(await fbRes.text()).toContain('id="root"');
   });
+
+  test('63. Guardas de Seguridad en Módulo de Tiqueteras Digitales y Planes de Almuerzos (/tiqueteras, /planes-almuerzo, /almuerzos-prepagados, /comidas-prepagadas, /clientes, /pos, /mesas, /domicilios, /admin) + Storefront y Menú QR 100% offline sin errores', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const permissionErrors: string[] = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (/Missing or insufficient permissions/i.test(text)) {
+          permissionErrors.push(text);
+        }
+      }
+    });
+
+    const protectedRoutes = [
+      '/tiqueteras',
+      '/planes-almuerzo',
+      '/almuerzos-prepagados',
+      '/comidas-prepagadas',
+      '/clientes',
+      '/pos',
+      '/mesas',
+      '/domicilios',
+      '/admin',
+    ];
+
+    for (const route of protectedRoutes) {
+      await page.goto(route);
+      await expect(page, `La ruta protegida ${route} debe exigir autenticación`).toHaveURL(/\/login/);
+      await expect(page.getByRole('heading', { name: /Panel de Operaciones/i })).toBeVisible();
+    }
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    await page.goto('/mesa/laparada/1');
+    await expect(page.getByRole('heading', { name: /Mesa 1/i })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    expect(pageErrors).toEqual([]);
+    expect(permissionErrors).toEqual([]);
+  });
+
+  test('64. Verificación en Vivo de Reglas Firestore de /tiqueteras_comidas y /movimientos_tiqueteras (laparada-26) + Disponibilidad Cloudflare Pages y Respaldo Firebase Hosting', async ({ request }) => {
+    const base = 'https://firestore.googleapis.com/v1/projects/laparada-26/databases/(default)/documents';
+
+    const tiqReadRes = await request.get(`${base}/tiqueteras_comidas?pageSize=1`);
+    expect(tiqReadRes.status()).toBe(403);
+
+    const tiqCreateRes = await request.post(`${base}/tiqueteras_comidas`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          codigo: { stringValue: 'TIQ-QA98' },
+          titularNombre: { stringValue: 'Cliente QA' },
+          nombrePlan: { stringValue: 'Plan 10 Almuerzos' },
+          modalidad: { stringValue: 'semanal' },
+          creditosTotales: { integerValue: '10' },
+          creditosDisponibles: { integerValue: '10' },
+          creditosConsumidos: { integerValue: '0' },
+          precioPlanCOP: { integerValue: '150000' },
+          metodoPagoEmision: { stringValue: 'efectivo' },
+          estado: { stringValue: 'activa' },
+        },
+      },
+    });
+    expect(tiqCreateRes.status()).toBe(403);
+
+    const tiqPatchRes = await request.patch(`${base}/tiqueteras_comidas/tiq-qa-98`, {
+      data: {
+        fields: {
+          creditosDisponibles: { integerValue: '99' },
+        },
+      },
+    });
+    expect(tiqPatchRes.status()).toBe(403);
+
+    const tiqDeleteRes = await request.delete(`${base}/tiqueteras_comidas/tiq-qa-98`);
+    expect(tiqDeleteRes.status()).toBe(403);
+
+    const movReadRes = await request.get(`${base}/movimientos_tiqueteras?pageSize=1`);
+    expect(movReadRes.status()).toBe(403);
+
+    const movCreateRes = await request.post(`${base}/movimientos_tiqueteras`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          tiqueteraId: { stringValue: 'tiq-qa-98' },
+          tiqueteraCodigo: { stringValue: 'TIQ-QA98' },
+          titularNombre: { stringValue: 'Cliente QA' },
+          tipo: { stringValue: 'redencion' },
+          creditosCantidad: { integerValue: '1' },
+          creditosPrevios: { integerValue: '10' },
+          creditosResultantes: { integerValue: '9' },
+          montoCOP: { integerValue: '0' },
+          codigoComprobante: { stringValue: 'MOV-QA98' },
+          fechaIso: { stringValue: '2026-12-01' },
+        },
+      },
+    });
+    expect(movCreateRes.status()).toBe(403);
+
+    const movPatchRes = await request.patch(`${base}/movimientos_tiqueteras/mov-qa-98`, {
+      data: {
+        fields: {
+          creditosCantidad: { integerValue: '0' },
+        },
+      },
+    });
+    expect(movPatchRes.status()).toBe(403);
+
+    const movDeleteRes = await request.delete(`${base}/movimientos_tiqueteras/mov-qa-98`);
+    expect(movDeleteRes.status()).toBe(403);
+
+    const cfRes = await request.get('https://laparada.pages.dev');
+    expect(cfRes.status()).toBe(200);
+    expect(await cfRes.text()).toContain('id="root"');
+
+    const cfTiqRes = await request.get('https://laparada.pages.dev/tiqueteras');
+    expect(cfTiqRes.status()).toBe(200);
+    expect(await cfTiqRes.text()).toContain('id="root"');
+
+    const fbRes = await request.get('https://laparada-26.web.app');
+    expect(fbRes.status()).toBe(200);
+    expect(await fbRes.text()).toContain('id="root"');
+  });
 });

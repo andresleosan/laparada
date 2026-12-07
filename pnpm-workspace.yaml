@@ -41,3 +41,5 @@ overrides:
   'undici@>=8 <9': 8.12.2
   'vitest@>=4 <5': 4.1.12
   'zod@>=4 <5': 4.6.6
+  # faye-websocket@0.11.4 declara >=0.5.1; 0.8.3 corrige GHSA-v36f-rjg3-3v46 y vulnerabilidades high de DoS/memoria.
+  'websocket-driver@<0.8.3': 0.8.3

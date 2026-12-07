@@ -2621,4 +2621,180 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     expect(fbRes.status()).toBe(200);
     expect(await fbRes.text()).toContain('id="root"');
   });
+
+  test('67. Guardas de Seguridad en Módulo de Cumplimiento Legal, Control de Plagas y Carnets de Manipulación (/cumplimiento, /permisos, /fumigacion, /carnets-manipulacion, /bpm, /personal, /dashboard, /admin) + Storefront y Menú QR 100% offline sin errores', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const permissionErrors: string[] = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (/Missing or insufficient permissions/i.test(text)) {
+          permissionErrors.push(text);
+        }
+      }
+    });
+
+    const protectedRoutes = [
+      '/cumplimiento',
+      '/permisos',
+      '/fumigacion',
+      '/carnets-manipulacion',
+      '/bpm',
+      '/personal',
+      '/dashboard',
+      '/admin',
+    ];
+
+    for (const route of protectedRoutes) {
+      await page.goto(route);
+      await expect(page, `La ruta protegida ${route} debe exigir autenticación`).toHaveURL(/\/login/);
+      await expect(page.getByRole('heading', { name: /Panel de Operaciones/i })).toBeVisible();
+    }
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    await page.goto('/mesa/laparada/1');
+    await expect(page.getByRole('heading', { name: /Mesa 1/i })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    expect(pageErrors).toEqual([]);
+    expect(permissionErrors).toEqual([]);
+  });
+
+  test('68. Verificación en Vivo de Reglas Firestore de /documentos_cumplimiento, /certificados_fumigacion y /carnets_manipulacion (laparada-26) + Disponibilidad Cloudflare Pages y Respaldo Firebase Hosting', async ({ request }) => {
+    const base = 'https://firestore.googleapis.com/v1/projects/laparada-26/databases/(default)/documents';
+
+    // 1. /documentos_cumplimiento
+    const docListRes = await request.get(`${base}/documentos_cumplimiento?pageSize=1`);
+    expect(docListRes.status()).toBe(403);
+
+    const docReadRes = await request.get(`${base}/documentos_cumplimiento/doc-qa-102`);
+    expect(docReadRes.status()).toBe(403);
+
+    const docCreateRes = await request.post(`${base}/documentos_cumplimiento`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          codigoDocumento: { stringValue: 'DOC-QA-102' },
+          nombre: { stringValue: 'Concepto Sanitario QA' },
+          categoria: { stringValue: 'sanitario_invima' },
+          entidadEmisora: { stringValue: 'Secretaría de Salud' },
+          esPermanente: { booleanValue: false },
+          obligatorioInspeccion: { booleanValue: true },
+          estadoTramite: { stringValue: 'vigente' },
+          activo: { booleanValue: true },
+        },
+      },
+    });
+    expect(docCreateRes.status()).toBe(403);
+
+    const docPatchRes = await request.patch(`${base}/documentos_cumplimiento/doc-qa-102`, {
+      data: {
+        fields: {
+          nombre: { stringValue: 'Modificado' },
+        },
+      },
+    });
+    expect(docPatchRes.status()).toBe(403);
+
+    const docDeleteRes = await request.delete(`${base}/documentos_cumplimiento/doc-qa-102`);
+    expect(docDeleteRes.status()).toBe(403);
+
+    // 2. /certificados_fumigacion
+    const fumListRes = await request.get(`${base}/certificados_fumigacion?pageSize=1`);
+    expect(fumListRes.status()).toBe(403);
+
+    const fumReadRes = await request.get(`${base}/certificados_fumigacion/fum-qa-102`);
+    expect(fumReadRes.status()).toBe(403);
+
+    const fumCreateRes = await request.post(`${base}/certificados_fumigacion`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          codigoCertificado: { stringValue: 'FUM-QA-102' },
+          empresaFumigadora: { stringValue: 'Fumiga QA' },
+          tecnicoAplicador: { stringValue: 'Técnico QA' },
+          tipoServicio: { stringValue: 'integral' },
+          fechaEjecucionIso: { stringValue: '2026-12-01' },
+          proximaFumigacionIso: { stringValue: '2027-03-01' },
+          frecuenciaDias: { integerValue: '90' },
+          areasTratadas: {
+            arrayValue: {
+              values: [{ stringValue: 'Cocina' }],
+            },
+          },
+          hallazgosPlagas: { stringValue: 'sin_evidencia' },
+          costoCOP: { integerValue: '120000' },
+          conciliadoConGasto: { booleanValue: false },
+          responsableNombre: { stringValue: 'Admin QA' },
+        },
+      },
+    });
+    expect(fumCreateRes.status()).toBe(403);
+
+    const fumPatchRes = await request.patch(`${base}/certificados_fumigacion/fum-qa-102`, {
+      data: {
+        fields: {
+          costoCOP: { integerValue: '0' },
+        },
+      },
+    });
+    expect(fumPatchRes.status()).toBe(403);
+
+    const fumDeleteRes = await request.delete(`${base}/certificados_fumigacion/fum-qa-102`);
+    expect(fumDeleteRes.status()).toBe(403);
+
+    // 3. /carnets_manipulacion
+    const carListRes = await request.get(`${base}/carnets_manipulacion?pageSize=1`);
+    expect(carListRes.status()).toBe(403);
+
+    const carReadRes = await request.get(`${base}/carnets_manipulacion/car-qa-102`);
+    expect(carReadRes.status()).toBe(403);
+
+    const carCreateRes = await request.post(`${base}/carnets_manipulacion`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          empleadoNombre: { stringValue: 'Cocinero QA' },
+          cargo: { stringValue: 'Cocinero' },
+          entidadCapacitadora: { stringValue: 'SENA' },
+          fechaVencimientoCarnetIso: { stringValue: '2027-12-01' },
+          examenesMedicosVigentes: { booleanValue: true },
+          aptoManipulacion: { booleanValue: true },
+          requiereCarnet: { booleanValue: true },
+          activo: { booleanValue: true },
+        },
+      },
+    });
+    expect(carCreateRes.status()).toBe(403);
+
+    const carPatchRes = await request.patch(`${base}/carnets_manipulacion/car-qa-102`, {
+      data: {
+        fields: {
+          aptoManipulacion: { booleanValue: false },
+        },
+      },
+    });
+    expect(carPatchRes.status()).toBe(403);
+
+    const carDeleteRes = await request.delete(`${base}/carnets_manipulacion/car-qa-102`);
+    expect(carDeleteRes.status()).toBe(403);
+
+    // 4. Disponibilidad en producción
+    const cfRes = await request.get('https://laparada.pages.dev');
+    expect(cfRes.status()).toBe(200);
+    expect(await cfRes.text()).toContain('id="root"');
+
+    const cfCumplimientoRes = await request.get('https://laparada.pages.dev/cumplimiento');
+    expect(cfCumplimientoRes.status()).toBe(200);
+    expect(await cfCumplimientoRes.text()).toContain('id="root"');
+
+    const fbRes = await request.get('https://laparada-26.web.app');
+    expect(fbRes.status()).toBe(200);
+    expect(await fbRes.text()).toContain('id="root"');
+  });
 });

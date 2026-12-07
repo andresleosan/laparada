@@ -1,11 +1,14 @@
 import { useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Download,
   Droplets,
+  FileCheck2,
   Flame,
   Plus,
   RefreshCw,
@@ -21,6 +24,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useNegocio } from '@/context/NegocioContext';
 import { useBitacoraBpm } from '@/hooks/useBitacoraBpm';
+import { useCumplimientoLegal } from '@/hooks/useCumplimientoLegal';
 import {
   ChecklistTurnoPanel,
   ConfigurarEquiposBpmModal,
@@ -42,6 +46,7 @@ import {
   generarResumenBpmWhatsApp,
   TIPO_EVENTO_ACEITE_META,
 } from '@/utils/bpmUtils';
+import { SEMAFORO_CUMPLIMIENTO_META } from '@/utils/cumplimientoUtils';
 
 type TabBitacoraBpm = 'temperaturas' | 'aceite' | 'checklists';
 
@@ -53,6 +58,7 @@ const RANGOS_FILTRO: Array<{ id: RangoFechaBpm; label: string }> = [
 ];
 
 export function BitacoraBpmPage() {
+  const hasRouter = useInRouterContext();
   let nombreNegocio = 'La Parada';
   let esAdmin = false;
   try {
@@ -94,6 +100,10 @@ export function BitacoraBpmPage() {
     exportarCarpetaCsv,
     refresh,
   } = useBitacoraBpm();
+
+  const { resumen: resumenCumplimiento } = useCumplimientoLegal({
+    incluirPersonal: false,
+  });
 
   const [tab, setTab] = useState<TabBitacoraBpm>('temperaturas');
   const [modalTempOpen, setModalTempOpen] = useState(false);
@@ -369,6 +379,46 @@ export function BitacoraBpmPage() {
                 : 'Apertura y cierre diario'}
             </p>
           </Card>
+        </section>
+
+        {/* Acceso cruzado a Cumplimiento Legal, Fumigación y Carnets */}
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-neutral-800 bg-neutral-900/80 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-gold-400/30 bg-gold-400/10 text-gold-400 shrink-0">
+              <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div className="text-xs">
+              <p className="font-bold text-white">
+                Cumplimiento Legal, Control de Plagas y Carnets ({resumenCumplimiento.scoreInspeccionPct}%)
+              </p>
+              <p className="text-neutral-400">
+                Permisos: {resumenCumplimiento.documentosVigentesCount}/{resumenCumplimiento.totalDocumentos} ·{' '}
+                Fumigación:{' '}
+                <span className={SEMAFORO_CUMPLIMIENTO_META[resumenCumplimiento.semaforoFumigacion].textClass}>
+                  {SEMAFORO_CUMPLIMIENTO_META[resumenCumplimiento.semaforoFumigacion].shortLabel}
+                </span>{' '}
+                · Carnets: {resumenCumplimiento.carnetsVigentesCount}/{resumenCumplimiento.totalCarnetsActivos}
+              </p>
+            </div>
+          </div>
+
+          {hasRouter ? (
+            <Link
+              to="/cumplimiento"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-gold-400/40 bg-gold-400/10 px-4 text-xs font-bold text-gold-300 transition hover:bg-gold-400/20 shrink-0"
+            >
+              <span>Abrir Carpeta Legal</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          ) : (
+            <a
+              href="/cumplimiento"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-gold-400/40 bg-gold-400/10 px-4 text-xs font-bold text-gold-300 transition hover:bg-gold-400/20 shrink-0"
+            >
+              <span>Abrir Carpeta Legal</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </a>
+          )}
         </section>
 
         {/* Pestañas principales y barra de filtros */}

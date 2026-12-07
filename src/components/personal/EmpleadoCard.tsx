@@ -8,14 +8,19 @@ import {
   Trash2,
   Sparkles,
   FileText,
+  Award,
 } from 'lucide-react';
+import type { CarnetManipulacionEvaluado } from '@/types/cumplimiento';
 import type { EmpleadoPersonal, ResumenPreLiquidacionEmpleado } from '@/types/personal';
 import { CARGOS_PERSONAL_CONFIG, MODALIDADES_PAGO_CONFIG } from '@/utils/personalUtils';
+import { SEMAFORO_CUMPLIMIENTO_META } from '@/utils/cumplimientoUtils';
 import { formatCOP } from '@/utils/formatCOP';
 
 interface EmpleadoCardProps {
   empleado: EmpleadoPersonal;
   preLiquidacion?: ResumenPreLiquidacionEmpleado;
+  carnetEvaluado?: CarnetManipulacionEvaluado | null;
+  onGestionarCarnet?: (empleado: EmpleadoPersonal) => void;
   onRegistrarTurno: (empleado: EmpleadoPersonal) => void;
   onRegistrarVale: (empleado: EmpleadoPersonal) => void;
   onLiquidar: (empleado: EmpleadoPersonal) => void;
@@ -26,6 +31,8 @@ interface EmpleadoCardProps {
 export function EmpleadoCard({
   empleado,
   preLiquidacion,
+  carnetEvaluado,
+  onGestionarCarnet,
   onRegistrarTurno,
   onRegistrarVale,
   onLiquidar,
@@ -78,6 +85,19 @@ export function EmpleadoCard({
                   Inactivo
                 </span>
               )}
+              {carnetEvaluado ? (
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${SEMAFORO_CUMPLIMIENTO_META[carnetEvaluado.semaforo].badgeClass}`}
+                >
+                  <Award className="w-3 h-3" />
+                  <span>Carnet: {SEMAFORO_CUMPLIMIENTO_META[carnetEvaluado.semaforo].shortLabel}</span>
+                </span>
+              ) : empleado.activo && onGestionarCarnet ? (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-orange-500/40 bg-orange-500/10 text-orange-300 inline-flex items-center gap-1">
+                  <Award className="w-3 h-3" />
+                  <span>Sin carnet</span>
+                </span>
+              ) : null}
             </div>
 
             <h3 className="font-display font-bold text-lg text-white leading-tight">
@@ -213,6 +233,18 @@ export function EmpleadoCard({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {onGestionarCarnet && (
+              <button
+                type="button"
+                onClick={() => onGestionarCarnet(empleado)}
+                className="h-11 px-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-gold-300 border border-neutral-800 hover:border-gold-400/40 text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                aria-label={`Gestionar carnet de manipulación de ${empleado.nombre}`}
+                title="Carnet de Manipulación de Alimentos"
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>Carnet</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onEditar(empleado)}

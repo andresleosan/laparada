@@ -86,6 +86,7 @@ describe('frontera multi-tenant', () => {
       'src/services/control86Service.ts',
       'src/services/tiqueterasService.ts',
       'src/services/recetarioService.ts',
+      'src/services/cumplimientoService.ts',
     ];
 
     for (const service of scopedServices) {
@@ -331,5 +332,23 @@ describe('frontera multi-tenant', () => {
     expect(movTiqueterasBlock).toContain('isValidMovimientoTiqueteraCreate()');
     expect(movTiqueterasBlock).toContain('allow update: if false;');
     expect(movTiqueterasBlock).toContain('canAdminDeleteTenantDocument()');
+
+    const docsCumplimientoBlock = firestoreRules.match(/match \/documentos_cumplimiento\/\{documentoId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    expect(docsCumplimientoBlock).toContain('canReadTenantDocument()');
+    expect(docsCumplimientoBlock).toContain('isValidDocumentoCumplimientoCreate()');
+    expect(docsCumplimientoBlock).toContain('isValidDocumentoCumplimientoUpdate()');
+    expect(docsCumplimientoBlock).toContain('canAdminDeleteTenantDocument()');
+
+    const fumCumplimientoBlock = firestoreRules.match(/match \/certificados_fumigacion\/\{certificadoId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    expect(fumCumplimientoBlock).toContain('canReadTenantDocument()');
+    expect(fumCumplimientoBlock).toContain('isValidCertificadoFumigacionCreate()');
+    expect(fumCumplimientoBlock).toContain('isValidCertificadoFumigacionUpdate()');
+    expect(fumCumplimientoBlock).toContain('canAdminDeleteTenantDocument()');
+
+    const carnetsCumplimientoBlock = firestoreRules.match(/match \/carnets_manipulacion\/\{carnetId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    expect(carnetsCumplimientoBlock).toContain('canReadTenantDocument()');
+    expect(carnetsCumplimientoBlock).toContain('isValidCarnetManipulacionCreate()');
+    expect(carnetsCumplimientoBlock).toContain('isValidCarnetManipulacionUpdate()');
+    expect(carnetsCumplimientoBlock).toContain('canAdminDeleteTenantDocument()');
   });
 });

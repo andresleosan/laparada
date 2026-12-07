@@ -2192,4 +2192,102 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant de Histórico 
     await assertFails(deleteDoc(fichaRefCocinero));
     await assertSucceeds(deleteDoc(fichaRefA));
   });
+
+  it('protege /documentos_cumplimiento, /certificados_fumigacion y /carnets_manipulacion por tenant, lectura operativa, escritura admin e integridad de esquema', async () => {
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com', 'activo', 'admin');
+    await seedTenant('tenantA', 'cajero-a', 'cajero-a@example.com', 'activo', 'cajero');
+    await seedTenant('tenantB', 'admin-b', 'admin-b@example.com', 'activo', 'admin');
+
+    const adminADb = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
+    const cajeroADb = testEnv.authenticatedContext('cajero-a', { email: 'cajero-a@example.com' }).firestore();
+    const adminBDb = testEnv.authenticatedContext('admin-b', { email: 'admin-b@example.com' }).firestore();
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+
+    const docBase = {
+      negocioId: 'tenantA',
+      codigoDocumento: 'CUM-001',
+      nombre: 'Concepto Sanitario Favorable',
+      categoria: 'sanitario_invima',
+      entidadEmisora: 'Secretaría de Salud',
+      fechaEmisionIso: '2026-06-01',
+      fechaVencimientoIso: '2027-06-01',
+      esPermanente: false,
+      periodicidadDias: 365,
+      obligatorioInspeccion: true,
+      estadoTramite: 'vigente',
+      costoRenovacionCOP: 0,
+      enlaceSoporte: 'https://drive.google.com/doc-sanitario',
+      activo: true,
+      creadoEn: new Date('2026-06-01T12:00:00Z'),
+      actualizadoEn: new Date('2026-06-01T12:00:00Z'),
+    };
+
+    const docRefA = doc(adminADb, 'documentos_cumplimiento', 'doc-cum-a1');
+    const docRefCajero = doc(cajeroADb, 'documentos_cumplimiento', 'doc-cum-a1');
+
+    await assertFails(setDoc(docRefCajero, docBase));
+    await assertFails(setDoc(docRefA, { ...docBase, id: 'embebido' }));
+    await assertFails(setDoc(docRefA, { ...docBase, categoria: 'invalida' }));
+    await assertFails(setDoc(docRefA, { ...docBase, fechaVencimientoIso: '2027/06/01' }));
+    await assertFails(setDoc(docRefA, { ...docBase, enlaceSoporte: 'javascript:alert(1)' }));
+    await assertSucceeds(setDoc(docRefA, docBase));
+
+    await assertSucceeds(getDoc(docRefCajero));
+    await assertFails(getDoc(doc(adminBDb, 'documentos_cumplimiento', 'doc-cum-a1')));
+    await assertFails(getDoc(doc(anonDb, 'documentos_cumplimiento', 'doc-cum-a1')));
+
+    await assertSucceeds(updateDoc(docRefA, { estadoTramite: 'en_renovacion', actualizadoEn: new Date('2026-12-01T12:00:00Z') }));
+    await assertFails(updateDoc(docRefA, { negocioId: 'tenantB' }));
+    await assertFails(updateDoc(docRefCajero, { estadoTramite: 'vigente' }));
+
+    const fumBase = {
+      negocioId: 'tenantA',
+      codigoCertificado: 'FUM-001',
+      empresaFumigadora: 'FumiNorte SAS',
+      tecnicoAplicador: 'Carlos Méndez',
+      tipoServicio: 'integral',
+      fechaEjecucionIso: '2026-12-01',
+      proximaFumigacionIso: '2027-03-01',
+      frecuenciaDias: 90,
+      areasTratadas: ['Cocina caliente', 'Bodega'],
+      hallazgosPlagas: 'sin_evidencia',
+      costoCOP: 180000,
+      conciliadoConGasto: false,
+      responsableNombre: 'Admin A',
+      creadoEn: new Date('2026-12-01T12:00:00Z'),
+      actualizadoEn: new Date('2026-12-01T12:00:00Z'),
+    };
+
+    const fumRefA = doc(adminADb, 'certificados_fumigacion', 'fum-a1');
+    await assertFails(setDoc(fumRefA, { ...fumBase, costoCOP: -100 }));
+    await assertFails(setDoc(fumRefA, { ...fumBase, areasTratadas: [] }));
+    await assertSucceeds(setDoc(fumRefA, fumBase));
+    await assertSucceeds(getDoc(doc(cajeroADb, 'certificados_fumigacion', 'fum-a1')));
+    await assertFails(getDoc(doc(adminBDb, 'certificados_fumigacion', 'fum-a1')));
+
+    const carnetBase = {
+      negocioId: 'tenantA',
+      empleadoNombre: 'María Gómez',
+      cargo: 'Cocinera',
+      entidadCapacitadora: 'SENA',
+      fechaVencimientoCarnetIso: '2027-06-01',
+      examenesMedicosVigentes: true,
+      aptoManipulacion: true,
+      requiereCarnet: true,
+      activo: true,
+      creadoEn: new Date('2026-06-01T12:00:00Z'),
+      actualizadoEn: new Date('2026-06-01T12:00:00Z'),
+    };
+
+    const carnetRefA = doc(adminADb, 'carnets_manipulacion', 'carnet-a1');
+    await assertFails(setDoc(doc(cajeroADb, 'carnets_manipulacion', 'carnet-a1'), carnetBase));
+    await assertFails(setDoc(carnetRefA, { ...carnetBase, fechaVencimientoCarnetIso: 'invalida' }));
+    await assertSucceeds(setDoc(carnetRefA, carnetBase));
+    await assertSucceeds(getDoc(doc(cajeroADb, 'carnets_manipulacion', 'carnet-a1')));
+    await assertFails(getDoc(doc(adminBDb, 'carnets_manipulacion', 'carnet-a1')));
+
+    await assertSucceeds(deleteDoc(docRefA));
+    await assertSucceeds(deleteDoc(fumRefA));
+    await assertSucceeds(deleteDoc(carnetRefA));
+  });
 });

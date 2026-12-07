@@ -533,7 +533,9 @@ button {
   #bono-tarjeta-impresion,
   #bono-tarjeta-impresion *,
   #ficha-tecnica-cocina-impresion,
-  #ficha-tecnica-cocina-impresion * {
+  #ficha-tecnica-cocina-impresion *,
+  #carpeta-cumplimiento-impresion,
+  #carpeta-cumplimiento-impresion * {
     visibility: visible;
   }
 
@@ -575,7 +577,8 @@ button {
   }
 
   #cotizacion-propuesta-impresion,
-  #ficha-tecnica-cocina-impresion {
+  #ficha-tecnica-cocina-impresion,
+  #carpeta-cumplimiento-impresion {
     position: absolute;
     left: 0;
     top: 0;

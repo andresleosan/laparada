@@ -2305,6 +2305,362 @@ service cloud.firestore {
       allow delete: if canAdminDeleteTenantDocument();
     }
 
+    // ===============================================================
+    // Cumplimiento Legal, Control de Plagas y Carnets de Manipulación
+    // ===============================================================
+    // Colecciones privadas aisladas por negocioId:
+    // - documentos_cumplimiento/{documentoId}: permisos, certificados y documentos legales
+    // - certificados_fumigacion/{certificadoId}: registros de control de plagas y fumigación
+    // - carnets_manipulacion/{carnetId}: carnets de manipulación de alimentos y exámenes médicos
+    // - Lectura para miembros activos del tenant; escritura y eliminación para admins del tenant.
+    function isValidOptionalStringCumplimiento(field, maxLen) {
+      return !(field in request.resource.data)
+        || (
+          request.resource.data[field] is string
+          && request.resource.data[field].size() <= maxLen
+        );
+    }
+
+    function isValidIsoDateCumplimiento(value) {
+      return value is string
+        && value.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalIsoDateCumplimiento(field) {
+      return !(field in request.resource.data)
+        || isValidIsoDateCumplimiento(request.resource.data[field]);
+    }
+
+    function isValidOptionalTimestampCumplimiento(field) {
+      return !(field in request.resource.data)
+        || request.resource.data[field] is timestamp;
+    }
+
+    function isValidOptionalNumberRangeCumplimiento(field, minVal, maxVal) {
+      return !(field in request.resource.data)
+        || (
+          request.resource.data[field] is number
+          && request.resource.data[field] >= minVal
+          && request.resource.data[field] <= maxVal
+        );
+    }
+
+    function isValidImmutableCreadoEnCumplimiento() {
+      return (!('creadoEn' in resource.data) && !('creadoEn' in request.resource.data))
+        || (('creadoEn' in resource.data) && request.resource.data.creadoEn == resource.data.creadoEn);
+    }
+
+    function isValidDocumentoCumplimientoCommon() {
+      return !request.resource.data.keys().hasAny(['id'])
+        && request.resource.data.keys().hasOnly([
+          'negocioId',
+          'codigoDocumento',
+          'nombre',
+          'categoria',
+          'entidadEmisora',
+          'numeroRadicado',
+          'fechaEmisionIso',
+          'fechaVencimientoIso',
+          'esPermanente',
+          'periodicidadDias',
+          'obligatorioInspeccion',
+          'estadoTramite',
+          'responsableNombre',
+          'costoRenovacionCOP',
+          'enlaceSoporte',
+          'ubicacionFisica',
+          'notas',
+          'activo',
+          'creadoPor',
+          'creadoEn',
+          'actualizadoEn'
+        ])
+        && request.resource.data.keys().hasAll([
+          'negocioId',
+          'codigoDocumento',
+          'nombre',
+          'categoria',
+          'entidadEmisora',
+          'esPermanente',
+          'obligatorioInspeccion',
+          'estadoTramite',
+          'activo'
+        ])
+        && request.resource.data.codigoDocumento is string
+        && request.resource.data.codigoDocumento.size() >= 1
+        && request.resource.data.codigoDocumento.size() <= 40
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.size() >= 2
+        && request.resource.data.nombre.size() <= 180
+        && request.resource.data.categoria in [
+          'sanitario_invima',
+          'municipal_comercial',
+          'seguridad_bomberos',
+          'derechos_autor',
+          'tributario_legal',
+          'ambiental_residuos',
+          'otro'
+        ]
+        && request.resource.data.entidadEmisora is string
+        && request.resource.data.entidadEmisora.size() >= 2
+        && request.resource.data.entidadEmisora.size() <= 160
+        && isValidOptionalStringCumplimiento('numeroRadicado', 120)
+        && isValidOptionalIsoDateCumplimiento('fechaEmisionIso')
+        && isValidOptionalIsoDateCumplimiento('fechaVencimientoIso')
+        && request.resource.data.esPermanente is bool
+        && isValidOptionalNumberRangeCumplimiento('periodicidadDias', 1, 3650)
+        && request.resource.data.obligatorioInspeccion is bool
+        && request.resource.data.estadoTramite in [
+          'vigente',
+          'en_renovacion',
+          'pendiente_tramite',
+          'no_aplica'
+        ]
+        && isValidOptionalStringCumplimiento('responsableNombre', 120)
+        && isValidOptionalNumberRangeCumplimiento('costoRenovacionCOP', 0, 500000000)
+        && (
+          !('enlaceSoporte' in request.resource.data)
+          || (
+            request.resource.data.enlaceSoporte is string
+            && request.resource.data.enlaceSoporte.size() <= 500
+            && (
+              request.resource.data.enlaceSoporte.size() == 0
+              || request.resource.data.enlaceSoporte.matches('^https?://.*')
+            )
+          )
+        )
+        && isValidOptionalStringCumplimiento('ubicacionFisica', 200)
+        && isValidOptionalStringCumplimiento('notas', 1500)
+        && request.resource.data.activo is bool
+        && isValidOptionalStringCumplimiento('creadoPor', 120)
+        && isValidOptionalTimestampCumplimiento('creadoEn')
+        && isValidOptionalTimestampCumplimiento('actualizadoEn');
+    }
+
+    function isValidDocumentoCumplimientoCreate() {
+      return isValidDocumentoCumplimientoCommon();
+    }
+
+    function isValidDocumentoCumplimientoUpdate() {
+      return isValidDocumentoCumplimientoCommon()
+        && request.resource.data.negocioId == resource.data.negocioId
+        && isValidImmutableCreadoEnCumplimiento();
+    }
+
+    match /documentos_cumplimiento/{documentoId} {
+      allow read: if canReadTenantDocument();
+      allow create: if canAdminCreateTenantDocument()
+        && isValidDocumentoCumplimientoCreate();
+      allow update: if canAdminUpdateTenantDocument()
+        && isValidDocumentoCumplimientoUpdate();
+      allow delete: if canAdminDeleteTenantDocument();
+    }
+
+    function isValidCertificadoFumigacionCommon() {
+      return !request.resource.data.keys().hasAny(['id'])
+        && request.resource.data.keys().hasOnly([
+          'negocioId',
+          'codigoCertificado',
+          'empresaFumigadora',
+          'nitEmpresa',
+          'conceptoSanitarioEmpresa',
+          'tecnicoAplicador',
+          'telefonoEmpresa',
+          'tipoServicio',
+          'fechaEjecucionIso',
+          'proximaFumigacionIso',
+          'frecuenciaDias',
+          'areasTratadas',
+          'productosQuimicos',
+          'numeroCertificado',
+          'hallazgosPlagas',
+          'recomendaciones',
+          'costoCOP',
+          'conciliadoConGasto',
+          'gastoId',
+          'origenFondoGasto',
+          'metodoPagoGasto',
+          'responsableNombre',
+          'notas',
+          'creadoEn',
+          'actualizadoEn'
+        ])
+        && request.resource.data.keys().hasAll([
+          'negocioId',
+          'codigoCertificado',
+          'empresaFumigadora',
+          'tecnicoAplicador',
+          'tipoServicio',
+          'fechaEjecucionIso',
+          'proximaFumigacionIso',
+          'frecuenciaDias',
+          'areasTratadas',
+          'hallazgosPlagas',
+          'costoCOP',
+          'conciliadoConGasto',
+          'responsableNombre'
+        ])
+        && request.resource.data.codigoCertificado is string
+        && request.resource.data.codigoCertificado.size() >= 1
+        && request.resource.data.codigoCertificado.size() <= 40
+        && request.resource.data.empresaFumigadora is string
+        && request.resource.data.empresaFumigadora.size() >= 2
+        && request.resource.data.empresaFumigadora.size() <= 160
+        && isValidOptionalStringCumplimiento('nitEmpresa', 120)
+        && isValidOptionalStringCumplimiento('conceptoSanitarioEmpresa', 160)
+        && request.resource.data.tecnicoAplicador is string
+        && request.resource.data.tecnicoAplicador.size() >= 2
+        && request.resource.data.tecnicoAplicador.size() <= 120
+        && isValidOptionalStringCumplimiento('telefonoEmpresa', 120)
+        && request.resource.data.tipoServicio in [
+          'desinsectacion',
+          'desratizacion',
+          'desinfeccion',
+          'integral'
+        ]
+        && isValidIsoDateCumplimiento(request.resource.data.fechaEjecucionIso)
+        && isValidIsoDateCumplimiento(request.resource.data.proximaFumigacionIso)
+        && request.resource.data.frecuenciaDias is number
+        && request.resource.data.frecuenciaDias >= 1
+        && request.resource.data.frecuenciaDias <= 365
+        && request.resource.data.areasTratadas is list
+        && request.resource.data.areasTratadas.size() >= 1
+        && request.resource.data.areasTratadas.size() <= 20
+        && isValidOptionalStringCumplimiento('productosQuimicos', 400)
+        && isValidOptionalStringCumplimiento('numeroCertificado', 120)
+        && request.resource.data.hallazgosPlagas in [
+          'sin_evidencia',
+          'leve',
+          'moderado',
+          'critico'
+        ]
+        && isValidOptionalStringCumplimiento('recomendaciones', 1500)
+        && request.resource.data.costoCOP is number
+        && request.resource.data.costoCOP >= 0
+        && request.resource.data.costoCOP <= 500000000
+        && request.resource.data.conciliadoConGasto is bool
+        && isValidOptionalStringCumplimiento('gastoId', 120)
+        && (
+          !('origenFondoGasto' in request.resource.data)
+          || request.resource.data.origenFondoGasto in [
+            'caja_turno',
+            'caja_menor',
+            'banco_transferencia',
+            'efectivo_externo'
+          ]
+        )
+        && (
+          !('metodoPagoGasto' in request.resource.data)
+          || request.resource.data.metodoPagoGasto in ['efectivo', 'transferencia']
+        )
+        && request.resource.data.responsableNombre is string
+        && request.resource.data.responsableNombre.size() >= 2
+        && request.resource.data.responsableNombre.size() <= 120
+        && isValidOptionalStringCumplimiento('notas', 1500)
+        && isValidOptionalTimestampCumplimiento('creadoEn')
+        && isValidOptionalTimestampCumplimiento('actualizadoEn');
+    }
+
+    function isValidCertificadoFumigacionCreate() {
+      return isValidCertificadoFumigacionCommon();
+    }
+
+    function isValidCertificadoFumigacionUpdate() {
+      return isValidCertificadoFumigacionCommon()
+        && request.resource.data.negocioId == resource.data.negocioId
+        && isValidImmutableCreadoEnCumplimiento();
+    }
+
+    match /certificados_fumigacion/{certificadoId} {
+      allow read: if canReadTenantDocument();
+      allow create: if canAdminCreateTenantDocument()
+        && isValidCertificadoFumigacionCreate();
+      allow update: if canAdminUpdateTenantDocument()
+        && isValidCertificadoFumigacionUpdate();
+      allow delete: if canAdminDeleteTenantDocument();
+    }
+
+    function isValidCarnetManipulacionCommon() {
+      return !request.resource.data.keys().hasAny(['id'])
+        && request.resource.data.keys().hasOnly([
+          'negocioId',
+          'empleadoId',
+          'empleadoNombre',
+          'documentoIdentidad',
+          'cargo',
+          'telefono',
+          'numeroCarnet',
+          'entidadCapacitadora',
+          'fechaCursoIso',
+          'fechaVencimientoCarnetIso',
+          'examenesMedicosVigentes',
+          'fechaExamenMedicoIso',
+          'fechaVencimientoExamenIso',
+          'aptoManipulacion',
+          'requiereCarnet',
+          'activo',
+          'notas',
+          'creadoPor',
+          'creadoEn',
+          'actualizadoEn'
+        ])
+        && request.resource.data.keys().hasAll([
+          'negocioId',
+          'empleadoNombre',
+          'cargo',
+          'entidadCapacitadora',
+          'fechaVencimientoCarnetIso',
+          'examenesMedicosVigentes',
+          'aptoManipulacion',
+          'requiereCarnet',
+          'activo'
+        ])
+        && isValidOptionalStringCumplimiento('empleadoId', 120)
+        && request.resource.data.empleadoNombre is string
+        && request.resource.data.empleadoNombre.size() >= 2
+        && request.resource.data.empleadoNombre.size() <= 160
+        && isValidOptionalStringCumplimiento('documentoIdentidad', 60)
+        && request.resource.data.cargo is string
+        && request.resource.data.cargo.size() >= 2
+        && request.resource.data.cargo.size() <= 80
+        && isValidOptionalStringCumplimiento('telefono', 60)
+        && isValidOptionalStringCumplimiento('numeroCarnet', 60)
+        && request.resource.data.entidadCapacitadora is string
+        && request.resource.data.entidadCapacitadora.size() >= 2
+        && request.resource.data.entidadCapacitadora.size() <= 160
+        && isValidOptionalIsoDateCumplimiento('fechaCursoIso')
+        && isValidIsoDateCumplimiento(request.resource.data.fechaVencimientoCarnetIso)
+        && request.resource.data.examenesMedicosVigentes is bool
+        && isValidOptionalIsoDateCumplimiento('fechaExamenMedicoIso')
+        && isValidOptionalIsoDateCumplimiento('fechaVencimientoExamenIso')
+        && request.resource.data.aptoManipulacion is bool
+        && request.resource.data.requiereCarnet is bool
+        && request.resource.data.activo is bool
+        && isValidOptionalStringCumplimiento('notas', 1500)
+        && isValidOptionalStringCumplimiento('creadoPor', 120)
+        && isValidOptionalTimestampCumplimiento('creadoEn')
+        && isValidOptionalTimestampCumplimiento('actualizadoEn');
+    }
+
+    function isValidCarnetManipulacionCreate() {
+      return isValidCarnetManipulacionCommon();
+    }
+
+    function isValidCarnetManipulacionUpdate() {
+      return isValidCarnetManipulacionCommon()
+        && request.resource.data.negocioId == resource.data.negocioId
+        && isValidImmutableCreadoEnCumplimiento();
+    }
+
+    match /carnets_manipulacion/{carnetId} {
+      allow read: if canReadTenantDocument();
+      allow create: if canAdminCreateTenantDocument()
+        && isValidCarnetManipulacionCreate();
+      allow update: if canAdminUpdateTenantDocument()
+        && isValidCarnetManipulacionUpdate();
+      allow delete: if canAdminDeleteTenantDocument();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -110,6 +110,19 @@ describe('adminNavigation', () => {
     expect(isAdminRouteActive('/kds', '/cocina')).toBe(true);
   });
 
+  it('reconoce el módulo de cumplimiento legal y sus aliases /permisos, /fumigacion y /carnets-manipulacion', () => {
+    expect(getAdminRouteMeta('/cumplimiento')).toMatchObject({
+      title: 'Cumplimiento Legal & Carnets',
+      section: 'Operación',
+    });
+    expect(getAdminRouteMeta('/permisos')).toMatchObject({
+      title: 'Cumplimiento Legal & Carnets',
+      section: 'Operación',
+    });
+    expect(isAdminRouteActive('/fumigacion', '/cumplimiento')).toBe(true);
+    expect(isAdminRouteActive('/carnets-manipulacion', '/cumplimiento')).toBe(true);
+  });
+
   it('reconoce el módulo de mesas y salón con su alias /salon y badgeKey', () => {
     expect(getAdminRouteMeta('/mesas')).toMatchObject({
       title: 'Modo mesas y salón',

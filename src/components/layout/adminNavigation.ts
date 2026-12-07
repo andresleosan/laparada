@@ -14,6 +14,7 @@ import {
   CircleDollarSign,
   ClipboardCheck,
   ClipboardList,
+  FileCheck2,
   FileText,
   Fingerprint,
   Flame,
@@ -194,6 +195,15 @@ const navigationGroups: AdminNavigationGroup[] = [
         section: 'Operación',
         icon: ClipboardCheck,
         aliases: ['/sanidad', '/temperaturas', '/checklists'],
+      },
+      {
+        path: '/cumplimiento',
+        title: 'Cumplimiento Legal & Carnets',
+        shortTitle: 'Cumplimiento',
+        description: 'Permisos de funcionamiento, fumigación y carnets de manipulación.',
+        section: 'Operación',
+        icon: FileCheck2,
+        aliases: ['/permisos', '/fumigacion', '/carnets-manipulacion'],
       },
       {
         path: '/mantenimiento',

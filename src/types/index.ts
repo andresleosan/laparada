@@ -68,6 +68,7 @@ export * from './pronosticoDemanda';
 export * from './tableroTv';
 export * from './tiquetera';
 export * from './recetario';
+export * from './cumplimiento';
 
 /**
  * Origen de la venta: punto físico (POS), WhatsApp, Tienda Web o Kiosco de Autoservicio

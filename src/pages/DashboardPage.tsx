@@ -47,11 +47,13 @@ import { ResumenDiarioEmailCard } from '@/components/dashboard/ResumenDiarioEmai
 import { MetasBreakEvenWidget } from '@/components/dashboard/MetasBreakEvenWidget';
 import { SemaforoSanitarioWidget } from '@/components/dashboard/SemaforoSanitarioWidget';
 import { BitacoraBpmWidget } from '@/components/dashboard/BitacoraBpmWidget';
+import { CumplimientoLegalWidget } from '@/components/dashboard/CumplimientoLegalWidget';
 import { MantenimientoWidget } from '@/components/dashboard/MantenimientoWidget';
 import { ReclamosWidget } from '@/components/dashboard/ReclamosWidget';
 import { TiemposServicioWidget } from '@/components/dashboard/TiemposServicioWidget';
 import { ConfigurarMetasPresupuestoModal } from '@/components/reportes/ConfigurarMetasPresupuestoModal';
 import { useBitacoraBpm } from '@/hooks/useBitacoraBpm';
+import { useCumplimientoLegal } from '@/hooks/useCumplimientoLegal';
 import { useMantenimiento } from '@/hooks/useMantenimiento';
 import { useReclamos } from '@/hooks/useReclamos';
 import { useLotesInventario } from '@/hooks/useLotesInventario';
@@ -70,6 +72,7 @@ export function DashboardPage() {
   const metasPresupuesto = useMetasPresupuesto();
   const lotesInventario = useLotesInventario();
   const bitacoraBpm = useBitacoraBpm();
+  const cumplimientoLegal = useCumplimientoLegal();
   const mantenimiento = useMantenimiento();
   const {
     resumen,
@@ -809,6 +812,14 @@ export function DashboardPage() {
               loading={bitacoraBpm.loading}
               error={bitacoraBpm.error}
               onReintentar={bitacoraBpm.refresh}
+            />
+
+            {/* Cumplimiento Legal, Fumigación y Carnets de Manipulación */}
+            <CumplimientoLegalWidget
+              resumen={cumplimientoLegal.resumen}
+              loading={cumplimientoLegal.loading}
+              error={cumplimientoLegal.error}
+              onReintentar={cumplimientoLegal.refresh}
             />
 
             {/* Mantenimiento Preventivo, Extintores/Red de Gas y Fallas KDS */}

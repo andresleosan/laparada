@@ -47,6 +47,7 @@ const BonosPage = lazy(() => import('@/pages/BonosPage').then((module) => ({ def
 const TiqueterasPage = lazy(() => import('@/pages/TiqueterasPage').then((module) => ({ default: module.TiqueterasPage })));
 const CajaTurnoPage = lazy(() => import('@/pages/CajaTurnoPage').then((module) => ({ default: module.CajaTurnoPage })));
 const BitacoraBpmPage = lazy(() => import('@/pages/BitacoraBpmPage').then((module) => ({ default: module.BitacoraBpmPage })));
+const CumplimientoLegalPage = lazy(() => import('@/pages/CumplimientoLegalPage').then((module) => ({ default: module.CumplimientoLegalPage })));
 const MantenimientoPage = lazy(() => import('@/pages/MantenimientoPage').then((module) => ({ default: module.MantenimientoPage })));
 const ReclamosPage = lazy(() => import('@/pages/ReclamosPage').then((module) => ({ default: module.ReclamosPage })));
 const RecetarioPage = lazy(() => import('@/pages/RecetarioPage').then((module) => ({ default: module.RecetarioPage })));
@@ -119,6 +120,10 @@ function ProtectedLayout() {
             <Route path="/sanidad" element={<BitacoraBpmPage />} />
             <Route path="/temperaturas" element={<BitacoraBpmPage />} />
             <Route path="/checklists" element={<BitacoraBpmPage />} />
+            <Route path="/cumplimiento" element={<CumplimientoLegalPage />} />
+            <Route path="/permisos" element={<CumplimientoLegalPage />} />
+            <Route path="/fumigacion" element={<CumplimientoLegalPage />} />
+            <Route path="/carnets-manipulacion" element={<CumplimientoLegalPage />} />
             <Route path="/mantenimiento" element={<MantenimientoPage />} />
             <Route path="/equipos" element={<MantenimientoPage />} />
             <Route path="/activos" element={<MantenimientoPage />} />

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
   Users,
   Clock,
@@ -13,9 +14,12 @@ import {
   XCircle,
   MessageCircle,
   UserPlus,
+  Award,
 } from 'lucide-react';
 import { usePersonal } from '@/hooks/usePersonal';
+import { useCumplimientoLegal } from '@/hooks/useCumplimientoLegal';
 import { useNegocio } from '@/context/NegocioContext';
+import { CarnetManipulacionModal } from '@/components/cumplimiento';
 import { EmpleadoCard } from '@/components/personal/EmpleadoCard';
 import { NuevoEmpleadoModal } from '@/components/personal/NuevoEmpleadoModal';
 import { RegistrarTurnoModal } from '@/components/personal/RegistrarTurnoModal';
@@ -29,6 +33,7 @@ import {
   generarMensajeWhatsAppLiquidacion,
 } from '@/utils/personalUtils';
 import { formatCOP } from '@/utils/formatCOP';
+import type { CarnetManipulacionEvaluado, CarnetManipulacionPersonal } from '@/types/cumplimiento';
 import type {
   EmpleadoPersonal,
   CargoPersonal,
@@ -42,6 +47,7 @@ import type {
 type PestanaPersonal = 'equipo' | 'turnos' | 'vales' | 'propinas_historial';
 
 export function PersonalPage() {
+  const hasRouter = useInRouterContext();
   const { negocioActual } = useNegocio();
   const nombreNegocio = negocioActual?.nombre || 'La Parada';
 
@@ -83,7 +89,36 @@ export function PersonalPage() {
     exportarCsvAction,
   } = usePersonal();
 
+  const {
+    carnetsEvaluados,
+    crearCarnet,
+    actualizarCarnet,
+    renovarCarnet,
+  } = useCumplimientoLegal({ incluirPersonal: false });
+
+  const carnetPorEmpleado = useMemo(() => {
+    const mapa = new Map<string, CarnetManipulacionEvaluado>();
+    const norm = (v?: string) => (v || '').trim().toLowerCase();
+    for (const emp of empleados) {
+      const match = carnetsEvaluados.find(
+        (c) =>
+          (c.carnet.empleadoId && c.carnet.empleadoId === emp.id) ||
+          (c.carnet.documentoIdentidad &&
+            emp.documento &&
+            norm(c.carnet.documentoIdentidad) === norm(emp.documento)) ||
+          norm(c.carnet.empleadoNombre) === norm(emp.nombre)
+      );
+      if (match) {
+        mapa.set(emp.id, match);
+      }
+    }
+    return mapa;
+  }, [empleados, carnetsEvaluados]);
+
   const [pestanaActiva, setPestanaActiva] = useState<PestanaPersonal>('equipo');
+  const [modalCarnetAbierto, setModalCarnetAbierto] = useState(false);
+  const [carnetAEditar, setCarnetAEditar] = useState<CarnetManipulacionPersonal | null>(null);
+  const [empleadoParaCarnet, setEmpleadoParaCarnet] = useState<EmpleadoPersonal | null>(null);
 
   // Estados de modales
   const [modalEmpleadoAbierto, setModalEmpleadoAbierto] = useState(false);
@@ -254,6 +289,13 @@ export function PersonalPage() {
               key={emp.id}
               empleado={emp}
               preLiquidacion={preLiquidacionesPorEmpleado[emp.id]}
+              carnetEvaluado={carnetPorEmpleado.get(emp.id) || null}
+              onGestionarCarnet={(colaborador) => {
+                const existente = carnetPorEmpleado.get(colaborador.id);
+                setCarnetAEditar(existente ? existente.carnet : null);
+                setEmpleadoParaCarnet(existente ? null : colaborador);
+                setModalCarnetAbierto(true);
+              }}
               onRegistrarTurno={handleAbrirTurnoPara}
               onRegistrarVale={handleAbrirValePara}
               onLiquidar={handleAbrirLiquidar}
@@ -640,6 +682,23 @@ export function PersonalPage() {
 
         {/* Botones de Acción Rápida */}
         <div className="flex items-center gap-2 flex-wrap">
+          {hasRouter ? (
+            <Link
+              to="/cumplimiento"
+              className="h-11 px-3.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-gold-300 border border-gold-400/30 font-semibold text-xs sm:text-sm flex items-center gap-2 transition-all"
+            >
+              <Award className="w-4 h-4 text-gold-400" />
+              <span>Carnets &amp; Permisos</span>
+            </Link>
+          ) : (
+            <a
+              href="/cumplimiento"
+              className="h-11 px-3.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-gold-300 border border-gold-400/30 font-semibold text-xs sm:text-sm flex items-center gap-2 transition-all"
+            >
+              <Award className="w-4 h-4 text-gold-400" />
+              <span>Carnets &amp; Permisos</span>
+            </a>
+          )}
           <button
             type="button"
             onClick={exportarCsvAction}
@@ -924,6 +983,17 @@ export function PersonalPage() {
         onSubmit={async (data) => {
           return liquidarNominaAction(data);
         }}
+      />
+
+      <CarnetManipulacionModal
+        isOpen={modalCarnetAbierto}
+        onClose={() => setModalCarnetAbierto(false)}
+        carnetEditar={carnetAEditar}
+        empleadoPreseleccionado={empleadoParaCarnet}
+        empleados={empleados}
+        onCrear={crearCarnet}
+        onActualizar={actualizarCarnet}
+        onRenovar={renovarCarnet}
       />
     </div>
   );

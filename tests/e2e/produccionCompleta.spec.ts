@@ -2509,4 +2509,116 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     expect(fbRes.status()).toBe(200);
     expect(await fbRes.text()).toContain('id="root"');
   });
+
+  test('65. Guardas de Seguridad en Módulo de Recetario Digital Interactivo, Fichas Técnicas SOP y Consulta Rápida KDS (/recetario, /fichas-tecnicas, /sop-cocina, /recetas-cocina, /productos, /cocina, /kds, /admin) + Storefront y Menú QR 100% offline sin errores', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const permissionErrors: string[] = [];
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (/Missing or insufficient permissions/i.test(text)) {
+          permissionErrors.push(text);
+        }
+      }
+    });
+
+    const protectedRoutes = [
+      '/recetario',
+      '/fichas-tecnicas',
+      '/sop-cocina',
+      '/recetas-cocina',
+      '/productos',
+      '/cocina',
+      '/kds',
+      '/admin',
+    ];
+
+    for (const route of protectedRoutes) {
+      await page.goto(route);
+      await expect(page, `La ruta protegida ${route} debe exigir autenticación`).toHaveURL(/\/login/);
+      await expect(page.getByRole('heading', { name: /Panel de Operaciones/i })).toBeVisible();
+    }
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    await page.goto('/mesa/laparada/1');
+    await expect(page.getByRole('heading', { name: /Mesa 1/i })).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('body')).not.toContainText(/MercadoPago|Stripe|PayU|PayPal/i);
+
+    expect(pageErrors).toEqual([]);
+    expect(permissionErrors).toEqual([]);
+  });
+
+  test('66. Verificación en Vivo de Reglas Firestore de /fichas_tecnicas_cocina (laparada-26) + Disponibilidad Cloudflare Pages y Respaldo Firebase Hosting', async ({ request }) => {
+    const base = 'https://firestore.googleapis.com/v1/projects/laparada-26/databases/(default)/documents';
+
+    const listRes = await request.get(`${base}/fichas_tecnicas_cocina?pageSize=1`);
+    expect(listRes.status()).toBe(403);
+
+    const readDocRes = await request.get(`${base}/fichas_tecnicas_cocina/laparada__producto__prod-qa-100`);
+    expect(readDocRes.status()).toBe(403);
+
+    const createRes = await request.post(`${base}/fichas_tecnicas_cocina`, {
+      data: {
+        fields: {
+          negocioId: { stringValue: 'laparada' },
+          tipoEntidad: { stringValue: 'producto' },
+          entidadId: { stringValue: 'prod-qa-100' },
+          entidadNombre: { stringValue: 'Arepa QA' },
+          dificultad: { stringValue: 'basica' },
+          porcionesBase: { integerValue: '1' },
+          unidadRendimiento: { stringValue: 'porción' },
+          tiempoMiseEnPlaceMin: { integerValue: '5' },
+          tiempoCoccionMin: { integerValue: '8' },
+          equiposUtensilios: { arrayValue: { values: [] } },
+          pasos: {
+            arrayValue: {
+              values: [
+                {
+                  mapValue: {
+                    fields: {
+                      orden: { integerValue: '1' },
+                      titulo: { stringValue: 'Preparar' },
+                      descripcion: { stringValue: 'Paso QA' },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+          emplatado: { mapValue: { fields: {} } },
+          version: { integerValue: '1' },
+        },
+      },
+    });
+    expect(createRes.status()).toBe(403);
+
+    const patchRes = await request.patch(`${base}/fichas_tecnicas_cocina/laparada__producto__prod-qa-100`, {
+      data: {
+        fields: {
+          entidadNombre: { stringValue: 'Arepa QA Modificada' },
+        },
+      },
+    });
+    expect(patchRes.status()).toBe(403);
+
+    const deleteRes = await request.delete(`${base}/fichas_tecnicas_cocina/laparada__producto__prod-qa-100`);
+    expect(deleteRes.status()).toBe(403);
+
+    const cfRes = await request.get('https://laparada.pages.dev');
+    expect(cfRes.status()).toBe(200);
+    expect(await cfRes.text()).toContain('id="root"');
+
+    const cfRecetarioRes = await request.get('https://laparada.pages.dev/recetario');
+    expect(cfRecetarioRes.status()).toBe(200);
+    expect(await cfRecetarioRes.text()).toContain('id="root"');
+
+    const fbRes = await request.get('https://laparada-26.web.app');
+    expect(fbRes.status()).toBe(200);
+    expect(await fbRes.text()).toContain('id="root"');
+  });
 });

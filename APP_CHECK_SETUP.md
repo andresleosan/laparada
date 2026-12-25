@@ -1,8 +1,8 @@
 # Gate externo — App Check para el checkout público
 
-Estado: **configurado en producción el 2026-08-28; smoke funcional pendiente de cierre**.
+Estado actualizado el 24 de diciembre de 2026. **App Check configurado en los dos sitios de producción.** Se verificó la carga de reCAPTCHA en Chromium. Queda fuera de esta comprobación emitir un pedido real.
 Proyecto: `laparada-26`.  
-Frontend observado: `https://laparada.pages.dev`.
+Sitios verificados en `https://laparada.pages.dev` y `https://laparada-26.web.app`.
 
 La Function `crearPedidoPublico` rechaza solicitudes sin App Check válido y consume tokens de uso
 limitado para reducir replay. El frontend falla de forma cerrada si no recibe
@@ -15,6 +15,12 @@ Completada el 2026-08-28: API habilitada, clave web `score` restringida a
 `VITE_FIREBASE_APP_CHECK_SITE_KEY` almacenada cifrada en Cloudflare Pages. La cuenta de servicio
 de Functions 2nd gen tiene el rol `Firebase App Check Token Verifier`. El valor de la clave de
 remove.bg permanece únicamente en Secret Manager.
+
+El 24 de diciembre de 2026 se verificó que la clave de App Check coincide con la de reCAPTCHA Enterprise. Se añadió el dominio oficial del respaldo al listado permitido. La configuración conserva el dominio principal y no incluye localhost.
+
+## Publicación del respaldo
+
+Antes de compilar el respaldo, configura `VITE_FIREBASE_APP_CHECK_SITE_KEY` en `.env.production.local` (ignorado por Git) con la clave **pública** de la app web de Firebase. Esta máquina ya tiene el valor. No copies secretos de servidor. Compila con `pnpm run build:all`, verifica el tamaño con `pnpm run check:bundle` y compara el archivo de entrada con el generado por Cloudflare en la misma revisión antes de publicar. El test 70 comprueba la coincidencia de los dos sitios.
 
 ## Checklist de configuración
 

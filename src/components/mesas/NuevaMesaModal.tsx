@@ -1,9 +1,11 @@
+import { validarMesaFisica } from '@/utils/mesasUtils';
 import { useState, useId, useEffect, useRef, type FormEvent } from 'react';
 import { MapPin, Plus, Users, Utensils, X } from 'lucide-react';
 
 export interface NuevaMesaModalProps {
   isOpen: boolean;
   zonasExistentes: string[];
+  numerosExistentes?: number[];
   siguienteNumero: number;
   onClose: () => void;
   onSubmit: (data: {
@@ -18,6 +20,7 @@ export interface NuevaMesaModalProps {
 export function NuevaMesaModal({
   isOpen,
   zonasExistentes,
+  numerosExistentes = [],
   siguienteNumero,
   onClose,
   onSubmit,
@@ -27,20 +30,30 @@ export function NuevaMesaModal({
   const titleId = `modal-nueva-mesa-${generatedId.replace(/:/g, '')}-title`;
   const modalRef = useRef<HTMLDivElement>(null);
 
-  const [numero, setNumero] = useState<number>(siguienteNumero || 1);
-  const [nombre, setNombre] = useState<string>(`Mesa ${siguienteNumero || 1}`);
-  const [capacidad, setCapacidad] = useState<number>(4);
-  const [zona, setZona] = useState<string>(zonasExistentes[0] || 'Salón Principal');
+  const [numero, setNumero] = useState('');
+  const [nombre, setNombre] = useState('');
+  const [capacidad, setCapacidad] = useState('');
+  const [zona, setZona] = useState('');
+  const [guardando, setGuardando] = useState(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    setNumero('');
+    setNombre('');
+    setCapacidad('');
+    setZona('');
+    setErrorLocal(null);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !guardando && !cargando) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, guardando, cargando]);
 
   if (!isOpen) return null;
 
@@ -48,27 +61,25 @@ export function NuevaMesaModal({
     e.preventDefault();
     setErrorLocal(null);
 
-    const numLimpio = Math.max(1, Math.floor(numero || 1));
-    const nomLimpio = (nombre || `Mesa ${numLimpio}`).trim();
-    const capLimpia = Math.max(1, Math.floor(capacidad || 4));
-    const zonaLimpia = (zona || 'Salón Principal').trim();
-
+    if (guardando || cargando) return;
+    const data = { numero: Number(numero), nombre: nombre.trim(), capacidad: Number(capacidad), zona: zona.trim() };
+    const error = validarMesaFisica(data, numerosExistentes);
+    if (error) {
+      setErrorLocal(error);
+      return;
+    }
+    setGuardando(true);
     try {
-      await onSubmit({
-        numero: numLimpio,
-        nombre: nomLimpio,
-        capacidad: capLimpia,
-        zona: zonaLimpia,
-      });
+      await onSubmit(data);
       onClose();
     } catch (err: unknown) {
       setErrorLocal(err instanceof Error ? err.message : 'Error al crear la mesa.');
+    } finally {
+      setGuardando(false);
     }
   };
 
-  const zonasPredeterminadas = Array.from(
-    new Set(['Salón Principal', 'Terraza', 'Barra', 'VIP', ...zonasExistentes])
-  );
+  const zonasPredeterminadas = Array.from(new Set(zonasExistentes));
 
   return (
     <div
@@ -79,7 +90,7 @@ export function NuevaMesaModal({
     >
       <div
         ref={modalRef}
-        className="relative w-full max-w-md rounded-3xl border border-neutral-800 bg-neutral-950 p-6 shadow-2xl"
+        className="relative max-h-[90dvh] overflow-y-auto w-full max-w-md rounded-3xl border border-neutral-800 bg-neutral-950 p-6 shadow-2xl"
       >
         <div className="flex items-start justify-between border-b border-neutral-800 pb-4">
           <div className="flex items-center gap-3">
@@ -91,7 +102,7 @@ export function NuevaMesaModal({
                 Nueva Mesa en Salón
               </h2>
               <p className="text-xs text-neutral-400">
-                Configura un nuevo punto de atención para comensales
+                Registra una mesa física. Al guardarla podrás probar su QR.
               </p>
             </div>
           </div>
@@ -99,6 +110,7 @@ export function NuevaMesaModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={cargando || guardando}
             aria-label="Cerrar modal"
             className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-white transition-colors"
           >
@@ -107,7 +119,7 @@ export function NuevaMesaModal({
         </div>
 
         {errorLocal && (
-          <div className="mt-4 rounded-xl bg-red-950/50 border border-red-500/50 p-3 text-xs text-red-300">
+          <div role="alert" className="mt-4 rounded-xl bg-red-950/50 border border-red-500/50 p-3 text-xs text-red-300">
             {errorLocal}
           </div>
         )}
@@ -115,17 +127,19 @@ export function NuevaMesaModal({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
+              <label htmlFor={titleId + "-numero"} className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
                 Número
               </label>
               <input
                 type="number"
                 min="1"
+                placeholder={'Siguiente libre ' + siguienteNumero}
+                id={titleId + "-numero"}
                 value={numero}
                 onChange={(e) => {
-                  const val = Math.max(1, parseInt(e.target.value) || 1);
+                  const val = e.target.value;
                   setNumero(val);
-                  setNombre(`Mesa ${val}`);
+                  if (!nombre || nombre === 'Mesa ' + numero) setNombre(val ? 'Mesa ' + val : '');
                 }}
                 className="w-full rounded-xl border border-neutral-800 bg-neutral-900 py-2.5 px-3 text-sm text-white focus:border-amber-400 focus:outline-none"
                 required
@@ -133,7 +147,7 @@ export function NuevaMesaModal({
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
+              <label htmlFor={titleId + "-capacidad"} className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
                 Capacidad
               </label>
               <div className="relative">
@@ -142,8 +156,9 @@ export function NuevaMesaModal({
                   type="number"
                   min="1"
                   max="50"
-                  value={capacidad}
-                  onChange={(e) => setCapacidad(Math.max(1, parseInt(e.target.value) || 1))}
+                  id={titleId + "-capacidad"}
+                value={capacidad}
+                  onChange={(e) => setCapacidad(e.target.value)}
                   className="w-full rounded-xl border border-neutral-800 bg-neutral-900 py-2.5 pl-9 pr-3 text-sm text-white focus:border-amber-400 focus:outline-none"
                   required
                 />
@@ -152,13 +167,14 @@ export function NuevaMesaModal({
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
+            <label htmlFor={titleId + "-nombre"} className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
               Nombre de la Mesa
             </label>
             <div className="relative">
               <Utensils className="absolute left-3 top-3 h-4 w-4 text-neutral-500" />
               <input
                 type="text"
+                id={titleId + "-nombre"}
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
                 className="w-full rounded-xl border border-neutral-800 bg-neutral-900 py-2.5 pl-9 pr-3 text-sm text-white focus:border-amber-400 focus:outline-none"
@@ -169,7 +185,7 @@ export function NuevaMesaModal({
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
+            <label htmlFor={titleId + "-zona"} className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-1">
               Zona o Ambiente
             </label>
             <div className="relative">
@@ -177,6 +193,7 @@ export function NuevaMesaModal({
               <input
                 type="text"
                 list="zonas-sugeridas"
+                id={titleId + "-zona"}
                 value={zona}
                 onChange={(e) => setZona(e.target.value)}
                 className="w-full rounded-xl border border-neutral-800 bg-neutral-900 py-2.5 pl-9 pr-3 text-sm text-white focus:border-amber-400 focus:outline-none"
@@ -195,17 +212,17 @@ export function NuevaMesaModal({
             <button
               type="button"
               onClick={onClose}
-              disabled={cargando}
+              disabled={cargando || guardando}
               className="min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-semibold text-neutral-400 hover:text-white hover:bg-neutral-900 transition-colors"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              disabled={cargando}
+              disabled={cargando || guardando}
               className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-6 py-2.5 text-sm font-black text-neutral-950 shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
             >
-              {cargando ? 'Guardando...' : 'Crear Mesa'}
+              {cargando || guardando ? 'Guardando...' : 'Crear Mesa y ver QR'}
             </button>
           </div>
         </form>

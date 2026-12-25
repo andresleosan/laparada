@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "build:functions": "tsc -p firebase-functions/tsconfig.json",
     "build:all": "tsc && vite build && tsc -p firebase-functions/tsconfig.json",
+    "verify:backup": "node scripts/verificar-copia-diaria.mjs",
     "verify:publicacion": "node scripts/verificar-publicacion.mjs",
     "check:publicacion": "node scripts/check-publicacion.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",

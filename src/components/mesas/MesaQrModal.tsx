@@ -11,6 +11,8 @@ import {
 import type { Mesa } from '@/types/mesa';
 import {
   generarUrlMenuMesa,
+  coincideQrMesa,
+  comprobarImagenQrMesa,
   generarQrMesaDataUrl,
   generarTarjetonMesaBlob,
 } from '@/utils/menuMesaUtils';
@@ -21,6 +23,7 @@ export interface MesaQrModalProps {
   mesa: Mesa | null;
   negocioNombre?: string;
   negocioSlug?: string;
+  numeroDuplicado?: boolean;
   onClose: () => void;
 }
 
@@ -28,11 +31,14 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
   isOpen,
   mesa,
   negocioNombre = 'La Parada',
-  negocioSlug = 'laparada',
+  negocioSlug = '',
+  numeroDuplicado = false,
   onClose,
 }) => {
   const idPrefix = useId();
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [imagen, setImagen] = useState<{ destino: string; datos: string } | null>(null);
+  const [lectura, setLectura] = useState('');
+  const [estadoQr, setEstadoQr] = useState<'generando' | 'error' | 'coincide' | 'distinto' | 'manual'>('generando');
   const [copiado, setCopiado] = useState(false);
   const [generandoTarjeton, setGenerandoTarjeton] = useState(false);
 
@@ -47,20 +53,30 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
 
   const origin = typeof window !== 'undefined' && window.location?.origin
     ? window.location.origin
-    : 'https://la-parada.co';
+    : 'https://laparada.pages.dev';
 
-  const urlMesa = mesa
+  const urlMesa = mesa?.id && !numeroDuplicado
     ? generarUrlMenuMesa(origin, negocioSlug, mesa.numero)
     : '';
 
+  const qrDataUrl = imagen?.destino === urlMesa ? imagen.datos : '';
   useEffect(() => {
-    if (!isOpen || !urlMesa) {
-      setQrDataUrl('');
-      return;
-    }
-    generarQrMesaDataUrl(urlMesa)
-      .then((url) => setQrDataUrl(url))
-      .catch((err) => console.error('Error al generar QR:', err));
+    setLectura('');
+    setImagen(null);
+    setEstadoQr('generando');
+    if (!isOpen || !urlMesa) return;
+    let cancelada = false;
+    void generarQrMesaDataUrl(urlMesa).then(async datos => {
+      if (cancelada) return;
+      const img = new Image();
+      img.src = datos;
+      await img.decode();
+      const estado = await comprobarImagenQrMesa(img, urlMesa);
+      if (cancelada) return;
+      setEstadoQr(estado);
+      if (estado !== 'distinto') setImagen({ destino: urlMesa, datos });
+    }).catch(() => { if (!cancelada) setEstadoQr('error'); });
+    return () => { cancelada = true; };
   }, [isOpen, urlMesa]);
 
   if (!isOpen || !mesa) return null;
@@ -90,7 +106,7 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
   };
 
   const handleDescargarTarjeton = async () => {
-    if (generandoTarjeton) return;
+    if (!qrDataUrl || generandoTarjeton) return;
     setGenerandoTarjeton(true);
     try {
       const blob = await generarTarjetonMesaBlob({
@@ -118,7 +134,7 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
   };
 
   const handleAbrirVistaComensal = () => {
-    window.open(urlMesa, '_blank');
+    window.open(urlMesa, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -128,7 +144,7 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
       aria-labelledby={`${idPrefix}-title`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm transition-all"
     >
-      <div className="relative w-full max-w-md rounded-3xl border border-neutral-800 bg-neutral-950 p-6 shadow-2xl space-y-4">
+      <div className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl border border-neutral-800 bg-neutral-950 p-6 shadow-2xl space-y-4">
         {/* Cabecera */}
         <div className="flex items-start justify-between border-b border-neutral-800 pb-3">
           <div className="flex items-center gap-3">
@@ -157,7 +173,13 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
 
         {/* Visualización del Código QR */}
         <div className="flex flex-col items-center justify-center p-4 rounded-2xl border border-neutral-800 bg-neutral-900/60">
-          {qrDataUrl ? (
+          {!urlMesa || estadoQr === 'error' || estadoQr === 'distinto' ? (
+            <p role="alert" className="text-sm text-amber-300">
+              {numeroDuplicado ? 'Hay varias mesas con este número. Corrige el salón antes de imprimir.'
+                : !urlMesa ? 'Revisa el número y la dirección pública del negocio antes de generar el QR.'
+                : 'No se pudo verificar el código QR. Vuelve a abrir la mesa antes de imprimir.'}
+            </p>
+          ) : qrDataUrl ? (
             <div className="rounded-2xl bg-white p-3 shadow-xl">
               <img
                 src={qrDataUrl}
@@ -175,17 +197,37 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
             <span className="font-display text-lg font-black text-white block">
               {mesa.nombre}
             </span>
-            <span className="text-[11px] text-neutral-400 block truncate max-w-[280px]">
+            <span className="text-[11px] text-neutral-400 block break-all max-w-[280px]">
               {urlMesa}
             </span>
           </div>
         </div>
+
+        {urlMesa && (
+          <div className="space-y-2 text-sm text-neutral-300">
+            <h3 className="font-bold text-white">Comprueba el QR antes de imprimir</h3>
+            {estadoQr === 'coincide' && (
+              <p className="text-xs text-emerald-300">El lector del navegador reconoció el enlace de esta mesa.</p>
+            )}
+            <p className="text-xs leading-relaxed">Escanea el QR con un celular. Comprueba que se abre {negocioNombre} y aparece {mesa.nombre}. No necesitas hacer un pedido.</p>
+            <label className="block text-xs font-medium">
+              Comparar enlace escaneado
+              <input type="url" value={lectura} onChange={e => setLectura(e.target.value)}
+                placeholder="Pega aquí la dirección que leyó el celular"
+                className="mt-1 w-full min-h-11 rounded-xl border border-neutral-700 bg-neutral-900 px-3 text-sm text-white" />
+            </label>
+            {lectura.trim() && (coincideQrMesa(lectura, urlMesa)
+              ? <p role="status" className="text-emerald-300">El enlace corresponde a esta mesa.</p>
+              : <p role="alert" className="text-amber-300">El enlace no coincide. Revisa el dominio, el negocio y el número de mesa.</p>)}
+          </div>
+        )}
 
         {/* Acciones Rápidas */}
         <div className="space-y-2 pt-1">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              disabled={!urlMesa}
               onClick={handleCopiarEnlace}
               className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs font-bold text-neutral-200 hover:bg-neutral-800 hover:text-white transition-all active:scale-95"
             >
@@ -195,6 +237,7 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
 
             <button
               type="button"
+              disabled={!urlMesa}
               onClick={handleAbrirVistaComensal}
               className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs font-bold text-neutral-200 hover:bg-neutral-800 hover:text-white transition-all active:scale-95"
             >
@@ -206,6 +249,7 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              disabled={!qrDataUrl || Boolean(lectura.trim() && !coincideQrMesa(lectura, urlMesa))}
               onClick={handleDescargarQrPng}
               className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs font-bold text-neutral-200 hover:bg-neutral-800 hover:text-white transition-all active:scale-95"
             >
@@ -216,7 +260,7 @@ export const MesaQrModal: React.FC<MesaQrModalProps> = ({
             <button
               type="button"
               onClick={handleDescargarTarjeton}
-              disabled={generandoTarjeton}
+              disabled={generandoTarjeton || !qrDataUrl || Boolean(lectura.trim() && !coincideQrMesa(lectura, urlMesa))}
               className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-3 py-2 text-xs font-black text-neutral-950 shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />

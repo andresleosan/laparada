@@ -134,6 +134,7 @@ describe('FacturacionPage', () => {
     expect(html).toContain('Resolución DIAN');
     expect(html).toContain('Comprobante Z Diario');
     expect(html).toContain('Historial POS');
+    expect(html).toContain('Prueba de impresión');
   });
 
   it('renderiza AlertaResolucionBanner en estado óptimo', () => {

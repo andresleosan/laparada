@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mesa } from '@/types/mesa';
 import type { ReservaNegocio } from '@/types/reserva';
-import { mesasDefaultIniciales } from '@/utils/mesasUtils';
 import {
   construirMensajeConfirmacionReservaWhatsApp,
   evaluarDisponibilidadMesasParaReserva,
@@ -27,11 +26,71 @@ vi.mock('@/components/storefront/StorefrontDialog', () => ({
   ),
 }));
 
+function mesasDefaultIniciales(negocioId: string): Omit<Mesa, 'id'>[] {
+  return [
+    {
+      numero: 1,
+      nombre: 'Mesa 1',
+      capacidad: 4,
+      zona: 'Salón Principal',
+      estado: 'libre',
+      negocioId,
+    },
+    {
+      numero: 2,
+      nombre: 'Mesa 2',
+      capacidad: 4,
+      zona: 'Salón Principal',
+      estado: 'libre',
+      negocioId,
+    },
+    {
+      numero: 3,
+      nombre: 'Mesa 3',
+      capacidad: 2,
+      zona: 'Salón Principal',
+      estado: 'libre',
+      negocioId,
+    },
+    {
+      numero: 4,
+      nombre: 'Mesa 4',
+      capacidad: 6,
+      zona: 'Terraza',
+      estado: 'libre',
+      negocioId,
+    },
+    {
+      numero: 5,
+      nombre: 'Mesa 5',
+      capacidad: 4,
+      zona: 'Terraza',
+      estado: 'libre',
+      negocioId,
+    },
+    {
+      numero: 6,
+      nombre: 'Barra 1',
+      capacidad: 2,
+      zona: 'Barra',
+      estado: 'libre',
+      negocioId,
+    },
+  ];
+}
+
 describe('StorefrontReservaModal', () => {
   const mesasPrueba: Mesa[] = mesasDefaultIniciales('laparada').map((m, idx) => ({
     ...m,
     id: `mesa-laparada-${m.numero || idx + 1}`,
   }));
+
+  it('no muestra una mesa ficticia si el salón está vacío', () => {
+    const html = renderToStaticMarkup(<StorefrontReservaModal isOpen negocioId="laparada"
+      negocioNombre="La Parada" mesasIniciales={[]} onClose={vi.fn()} />);
+    expect(html).toContain('storefront-sin-mesas');
+    expect(html).not.toContain('btn-mesa-reserva-');
+  });
 
   it('renderiza el modal accesible con mapa de mesas, ocasiones especiales y anticipo offline', () => {
     const html = renderToStaticMarkup(

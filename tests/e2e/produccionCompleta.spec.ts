@@ -595,23 +595,29 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     const dialog = page.getByRole('dialog', { name: /Reservar Mesa/i });
     await expect(dialog).toBeVisible();
 
-    // 23.2 Verificar Mapa de Mesas y recomendación automática al cambiar a 6 comensales
+    // 23.2 El salón vacío no ofrece números ficticios. Con mesas, la selección respeta la capacidad.
     const mapaMesas = dialog.getByTestId('storefront-mapa-mesas');
-    await expect(mapaMesas).toBeVisible({ timeout: 15_000 });
+    const sinMesas = dialog.getByTestId('storefront-sin-mesas');
+    await expect(mapaMesas.or(sinMesas)).toBeVisible({ timeout: 15_000 });
 
     const btn6Personas = dialog.getByRole('button', { name: /^6 pers\.$/i });
-    await expect(btn6Personas).toBeVisible();
     await btn6Personas.click();
     await expect(btn6Personas).toHaveAttribute('aria-pressed', 'true');
-
-    const mesa4Btn = dialog.getByTestId('btn-mesa-reserva-4');
-    await expect(mesa4Btn).toHaveAttribute('aria-pressed', 'true');
-    await expect(mesa4Btn).toContainText(/Mesa 4/i);
-    await expect(mesa4Btn).toContainText(/Terraza/i);
-    await expect(mesa4Btn).toContainText(/Sugerida/i);
-
-    const mesa1Btn = dialog.getByTestId('btn-mesa-reserva-1');
-    await expect(mesa1Btn).toBeDisabled();
+    const mesasReales = dialog.locator('[data-testid^="btn-mesa-reserva-"]');
+    let seleccionada = false;
+    if (await sinMesas.isVisible()) {
+      await expect(mesasReales).toHaveCount(0);
+      await expect(sinMesas).toContainText('sin asignar mesa');
+    } else {
+      await expect(mesasReales.first()).toBeVisible();
+      for (const boton of await mesasReales.all()) {
+        const capacidad = Number((await boton.textContent())?.match(/(\d+) pers\./)?.[1]);
+        expect(capacidad).toBeGreaterThan(0);
+        if (capacidad < 6) await expect(boton).toBeDisabled();
+        else seleccionada = true;
+      }
+      await expect(mapaMesas.locator('[aria-pressed="true"]')).toHaveCount(seleccionada ? 1 : 0);
+    }
 
     // 23.3 Seleccionar Ocasión Especial (Cumpleaños) y Anticipo Offline por Transferencia ($ 50.000)
     const cumpleBtn = dialog.getByRole('button', { name: /Cumpleaños/i });
@@ -637,8 +643,8 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     const confirmacion = dialog.getByTestId('storefront-reserva-confirmada');
     await expect(confirmacion).toBeVisible();
     await expect(confirmacion).toContainText(/Mariana Duarte/i);
-    await expect(confirmacion).toContainText(/Mesa 4/i);
-    await expect(confirmacion).toContainText(/Terraza/i);
+    if (seleccionada) await expect(confirmacion).toContainText('Mesa elegida');
+    else await expect(confirmacion).not.toContainText('Mesa elegida');
     await expect(confirmacion).toContainText(/Cumpleaños/i);
     await expect(confirmacion).toContainText(/\$\s*50\.000/);
     await expect(confirmacion).toContainText(/NEQUI-998877/);

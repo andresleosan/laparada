@@ -22,26 +22,37 @@ import { Modal } from '@/components/ui/Modal';
 import { createToast } from '@/components/ui/Toast';
 import { useNegocio } from '@/context/NegocioContext';
 import {
-  getUsuariosDeNegocio,
   toggleUsuarioActivo,
   actualizarDatosNegocio,
 } from '@/services/negociosService';
 import { registrarUsuarioParaNegocio } from '@/services/staffService';
 import { UsuarioNegocio } from '@/types/negocio';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { consultarPreparacion } from '@/services/alistamientoService';
+import { formularioNegocio, cambiosNegocio } from '@/utils/preferenciasNegocio';
 import { AlistamientoNegocio } from '@/components/admin/AlistamientoNegocio';
 import { NegocioQRCard } from '@/components/admin/NegocioQRCard';
 import { HorariosDisponibilidadCard } from '@/components/admin/HorariosDisponibilidadCard';
 
 export function AdminSettingsPage() {
+  const { negocioActual } = useNegocio();
+  return <ConfiguracionSede key={negocioActual.id} />;
+}
+
+function ConfiguracionSede() {
   const navigate = useNavigate();
-  const { negocioActual, refrescarNegocio } = useNegocio();
+  const { negocioActual, refrescarNegocio, usuarioNegocio } = useNegocio();
 
   const [tabActiva, setTabActiva] = useState<'usuarios' | 'negocio' | 'horarios'>('usuarios');
 
   // ================= ESTADOS DE USUARIOS DEL NEGOCIO =================
   const [revisionNegocio, setRevisionNegocio] = useState(0);
-  const [usuarios, setUsuarios] = useState<UsuarioNegocio[]>([]);
-  const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
+  const [estado, setEstado] = useState<Awaited<ReturnType<typeof consultarPreparacion>>>();
+  const [cargando, setCargando] = useState(true);
+  const [editandoUid, setEditandoUid] = useState('');
+  const usuarios = estado?.usuarios;
+  const datos = estado?.negocio;
+  const recargar = () => setRevisionNegocio(r => r + 1);
   const [modalCrearUsuario, setModalCrearUsuario] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [nuevoEmail, setNuevoEmail] = useState('');
@@ -50,37 +61,31 @@ export function AdminSettingsPage() {
   const [guardandoUsuario, setGuardandoUsuario] = useState(false);
 
   // ================= ESTADOS DE DATOS DEL NEGOCIO =================
-  const [nombreNegocio, setNombreNegocio] = useState(negocioActual.nombre || '');
-  const [telefonoNegocio, setTelefonoNegocio] = useState(negocioActual.telefono || '');
-  const [ciudadNegocio, setCiudadNegocio] = useState(negocioActual.ciudad || '');
-  const [direccionNegocio, setDireccionNegocio] = useState(negocioActual.direccion || '');
-  const [recibirResumenEmail, setRecibirResumenEmail] = useState(negocioActual.recibirResumenDiarioEmail !== false);
-  const [emailNotificaciones, setEmailNotificaciones] = useState(negocioActual.emailNotificacionesResumen || negocioActual.propietarioEmail || '');
+  const [edicion, setEdicion] = useState<Partial<ReturnType<typeof formularioNegocio>>>({});
+  const guardado = formularioNegocio(datos);
+  const form = { ...guardado, ...edicion };
+  const nombreSede = guardado.nombre || negocioActual.id;
   const [guardandoNegocio, setGuardandoNegocio] = useState(false);
-
-  // Cargar usuarios
-  const cargarUsuarios = async () => {
-    if (!negocioActual?.id) return;
-    setCargandoUsuarios(true);
-    try {
-      const data = await getUsuariosDeNegocio(negocioActual.id);
-      setUsuarios(data);
-    } catch (err) {
-      console.error('Error cargando usuarios:', err);
-    } finally {
-      setCargandoUsuarios(false);
-    }
-  };
+  const actualizar = (campos: typeof edicion) => setEdicion(prev => ({ ...prev, ...campos }));
 
   useEffect(() => {
-    cargarUsuarios();
-    setNombreNegocio(negocioActual.nombre || '');
-    setTelefonoNegocio(negocioActual.telefono || '');
-    setCiudadNegocio(negocioActual.ciudad || '');
-    setDireccionNegocio(negocioActual.direccion || '');
-    setRecibirResumenEmail(negocioActual.recibirResumenDiarioEmail !== false);
-    setEmailNotificaciones(negocioActual.emailNotificacionesResumen || negocioActual.propietarioEmail || '');
-  }, [negocioActual]);
+    let vigente = true;
+    setCargando(true);
+    consultarPreparacion(negocioActual.id)
+      .then(resultado => { if (vigente) setEstado(resultado); })
+      .catch(() => { if (vigente) setEstado(undefined); })
+      .finally(() => { if (vigente) setCargando(false); });
+    return () => { vigente = false; };
+  }, [negocioActual.id, revisionNegocio]);
+
+  const refrescarSede = async () => {
+    recargar();
+    try {
+      await refrescarNegocio();
+    } catch {
+      createToast('Se guardaron los datos. Vuelve a cargar la sede para ver los cambios.', 'info');
+    }
+  };
 
   // Handler: Crear nuevo usuario para el negocio
   const handleCrearUsuario = async (e: React.FormEvent) => {
@@ -111,8 +116,7 @@ export function AdminSettingsPage() {
       setNuevoEmail('');
       setNuevoPassword('');
       setNuevoRol('cajero');
-      await cargarUsuarios();
-      setRevisionNegocio(r => r + 1);
+      recargar();
     } catch (err: unknown) {
       createToast(err instanceof Error ? err.message : 'Error al crear usuario', 'error');
     } finally {
@@ -122,36 +126,37 @@ export function AdminSettingsPage() {
 
   // Handler: Cambiar estado de usuario (Activo / Inactivo)
   const handleToggleUsuario = async (u: UsuarioNegocio) => {
+    if (u.negocioId !== negocioActual.id || u.uid === usuarioNegocio?.uid || editandoUid || cargando) return;
+    setEditandoUid(u.uid);
     try {
       await toggleUsuarioActivo(u.uid, !u.activo);
       createToast(`Usuario ${!u.activo ? 'activado' : 'desactivado'}`, 'success');
-      await cargarUsuarios();
-      setRevisionNegocio(r => r + 1);
+      recargar();
     } catch (err) {
       console.error('Error:', err);
       createToast('Error al actualizar estado del usuario', 'error');
+    } finally {
+      setEditandoUid('');
     }
   };
 
   // Handler: Guardar datos del negocio
   const handleGuardarNegocio = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!datos || cargando || guardandoNegocio) return;
     setGuardandoNegocio(true);
     try {
-      await actualizarDatosNegocio(negocioActual.id, {
-        nombre: nombreNegocio.trim(),
-        telefono: telefonoNegocio.trim(),
-        ciudad: ciudadNegocio.trim(),
-        direccion: direccionNegocio.trim(),
-        recibirResumenDiarioEmail: recibirResumenEmail,
-        emailNotificacionesResumen: emailNotificaciones.trim().toLowerCase(),
-      });
+      const cambios = cambiosNegocio(datos, form);
+      if (!Object.keys(cambios).length) {
+        createToast('No hay cambios para guardar.', 'info');
+        return;
+      }
+      await actualizarDatosNegocio(negocioActual.id, cambios);
+      setEdicion({});
       createToast('Datos del negocio actualizados', 'success');
-      await refrescarNegocio();
-      setRevisionNegocio(r => r + 1);
-    } catch (err) {
-      console.error('Error:', err);
-      createToast('Error al guardar datos', 'error');
+      await refrescarSede();
+    } catch (error) {
+      createToast(error instanceof Error && !('code' in error) ? error.message : 'No se pudieron guardar los datos.', 'error');
     } finally {
       setGuardandoNegocio(false);
     }
@@ -177,14 +182,15 @@ export function AdminSettingsPage() {
               <span className="min-w-0 break-words">Configuración &amp; Equipo</span>
             </h1>
             <p className="text-xs sm:text-sm text-neutral-400 mt-0.5">
-              Administra los usuarios de tu negocio ({negocioActual.nombre}) y la seguridad del sistema.
+              Administra los usuarios de tu negocio ({nombreSede}) y la seguridad del sistema.
             </p>
           </div>
         </div>
 
         <AlistamientoNegocio
-          key={negocioActual.id + '-' + revisionNegocio}
-          negocioId={negocioActual.id}
+          controles={estado?.controles}
+          cargando={cargando}
+          actualizar={recargar}
           abrirSeccion={seccion => {
             setTabActiva(seccion);
             requestAnimationFrame(() => document.getElementById('secciones-negocio')?.scrollIntoView({ block: 'start' }));
@@ -204,8 +210,8 @@ export function AdminSettingsPage() {
             }`}
           >
             <Users size={15} />
-            <span className="sm:hidden">Equipo ({usuarios.length})</span>
-            <span className="hidden sm:inline">Equipo &amp; Usuarios ({usuarios.length})</span>
+            <span className="sm:hidden">Equipo {usuarios && !cargando ? '(' + usuarios.length + ')' : ''}</span>
+            <span className="hidden sm:inline">Equipo &amp; Usuarios {usuarios && !cargando ? '(' + usuarios.length + ')' : ''}</span>
           </button>
 
           <button
@@ -247,7 +253,7 @@ export function AdminSettingsPage() {
               <div>
                 <h3 className="font-bold text-white text-sm flex items-center gap-2">
                   <Users size={18} className="text-amber-400" />
-                  Operadores de {negocioActual.nombre}
+                  Operadores de {nombreSede}
                 </h3>
                 <p className="text-xs text-neutral-400 mt-0.5">
                   Crea cuentas adicionales para administradores o cajeros de tu negocio.
@@ -256,6 +262,7 @@ export function AdminSettingsPage() {
 
               <Button
                 variant="primary"
+                disabled={!usuarios || cargando}
                 onClick={() => setModalCrearUsuario(true)}
                 className="flex w-full items-center gap-1.5 bg-amber-500 text-xs font-bold text-neutral-950 hover:bg-amber-400 sm:w-auto"
               >
@@ -381,11 +388,13 @@ export function AdminSettingsPage() {
             </Modal>
 
             {/* Listado de Usuarios */}
-            {cargandoUsuarios ? (
+            {cargando ? (
               <div className="text-center py-10 text-neutral-400">
                 <Loader2 size={24} className="animate-spin mx-auto mb-2" />
                 <span className="text-xs">Cargando equipo...</span>
               </div>
+            ) : !usuarios ? (
+              <EmptyState title="No se pudo consultar el equipo" action={{ label: 'Reintentar', onClick: recargar }} />
             ) : usuarios.length === 0 ? (
               <div className="p-8 text-center bg-neutral-900 rounded-3xl border border-neutral-800 text-neutral-400 space-y-2">
                 <Users size={32} className="mx-auto text-neutral-600 mb-1" />
@@ -403,20 +412,23 @@ export function AdminSettingsPage() {
                   >
                     <div className="flex items-center gap-3 truncate">
                       <div className="w-10 h-10 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-center font-bold text-amber-400 text-sm shrink-0">
-                        {u.nombre.charAt(0).toUpperCase()}
+                        {u.nombre.charAt(0).toUpperCase() || '?'}
                       </div>
                       <div className="truncate">
-                        <h4 className="font-bold text-xs text-white truncate">{u.nombre}</h4>
+                        <h4 className="font-bold text-xs text-white truncate">{u.nombre || 'Sin nombre'}</h4>
                         <p className="text-[11px] text-neutral-400 truncate">{u.email}</p>
                         <span className="inline-block mt-0.5 text-[9px] uppercase tracking-wider px-1.5 py-0.2 rounded bg-neutral-800 text-amber-400 font-extrabold border border-neutral-700">
-                          {u.rol}
+                          {u.rol || 'Sin rol'}
                         </span>
                       </div>
                     </div>
 
                     <button
+                      type="button"
+                      disabled={Boolean(editandoUid) || usuarioNegocio?.uid === u.uid}
+                      aria-label={(u.activo ? 'Desactivar ' : 'Activar ') + (u.nombre || u.email || 'usuario')}
                       onClick={() => handleToggleUsuario(u)}
-                      className={`text-[10px] px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                      className={`min-h-11 text-xs px-2.5 py-1 rounded-lg font-bold transition-colors disabled:opacity-60 ${
                         u.activo
                           ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30'
                           : 'bg-neutral-800 text-neutral-500 border border-neutral-700 hover:bg-emerald-500/10 hover:text-emerald-400'
@@ -433,45 +445,47 @@ export function AdminSettingsPage() {
         )}
 
         {/* PESTAÑA 2: DATOS DEL NEGOCIO */}
-        {tabActiva === 'negocio' && (
+        {tabActiva !== 'usuarios' && !datos && (cargando
+          ? <p role="status" className="p-5 text-neutral-300">Consultando los datos de la sede…</p>
+          : <EmptyState title={datos === null ? 'No se encontró la sede' : 'No se pudo consultar la sede'}
+              description="Confirma el negocio activo antes de editar sus datos."
+              action={{ label: 'Reintentar', onClick: recargar }} />)}
+        {tabActiva === 'negocio' && datos && (
           <div className="space-y-6">
-            <NegocioQRCard negocio={negocioActual} />
+            {guardado.nombre && <NegocioQRCard negocio={{ ...negocioActual, nombre: guardado.nombre, telefono: guardado.telefono }} />}
 
             <Card className="p-6 bg-neutral-900 border border-neutral-800 rounded-3xl">
-              <form onSubmit={handleGuardarNegocio} className="space-y-4">
+              <form onSubmit={handleGuardarNegocio} noValidate>
+                <fieldset className="min-w-0 space-y-4" disabled={guardandoNegocio || cargando}>
                 <div className="flex items-center gap-2 pb-2 border-b border-neutral-800">
                   <Store size={20} className="text-amber-400" />
-                  <h3 className="font-bold text-white text-base">Información de {negocioActual.nombre}</h3>
+                  <h3 className="font-bold text-white text-base">Información de {nombreSede}</h3>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     label="Nombre del Negocio"
-                    value={nombreNegocio}
-                    onChange={(e) => setNombreNegocio(e.target.value)}
-                    disabled={negocioActual.id === 'laparada'}
-                    required
+                    value={form.nombre}
+                    onChange={(e) => actualizar({ nombre: e.target.value })}
                   />
                   <Input
-                    label="Teléfono WhatsApp"
-                    value={telefonoNegocio}
-                    onChange={(e) => setTelefonoNegocio(e.target.value)}
-                    required
+                    label="Teléfono de contacto"
+                    type="tel"
+                    value={form.telefono}
+                    onChange={(e) => actualizar({ telefono: e.target.value })}
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     label="Ciudad"
-                    value={ciudadNegocio}
-                    onChange={(e) => setCiudadNegocio(e.target.value)}
-                    placeholder="Ej: Cúcuta"
+                    value={form.ciudad}
+                    onChange={(e) => actualizar({ ciudad: e.target.value })}
                   />
                   <Input
                     label="Dirección"
-                    value={direccionNegocio}
-                    onChange={(e) => setDireccionNegocio(e.target.value)}
-                    placeholder="Ej: Calle Principal # 12-34"
+                    value={form.direccion}
+                    onChange={(e) => actualizar({ direccion: e.target.value })}
                   />
                 </div>
 
@@ -483,39 +497,28 @@ export function AdminSettingsPage() {
                   </div>
                   
                   <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-bold text-white">Resumen Ejecutivo Diario a las 11:00 PM</p>
-                        <p className="text-[11px] text-neutral-400">
-                          Recibe automáticamente el reporte consolidado de ventas, top productos y arqueo de caja.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setRecibirResumenEmail(!recibirResumenEmail)}
-                        aria-pressed={recibirResumenEmail}
-                        className={`min-h-[44px] px-3.5 py-1.5 rounded-xl font-bold text-xs transition-colors shrink-0 ${
-                          recibirResumenEmail
-                            ? 'bg-amber-500 text-neutral-950'
-                            : 'bg-neutral-800 text-neutral-400 hover:text-white'
-                        }`}
-                      >
-                        {recibirResumenEmail ? 'Activado' : 'Desactivado'}
-                      </button>
-                    </div>
-
-                    <div>
-                      <Input
-                        label="Correo de Notificaciones"
-                        type="email"
-                        value={emailNotificaciones}
-                        onChange={(e) => setEmailNotificaciones(e.target.value)}
-                        placeholder={negocioActual.propietarioEmail || 'ejemplo@negocio.com'}
-                      />
-                      <p className="text-[11px] text-neutral-400 mt-1">
-                        Dirección donde recibirás los reportes diarios y avisos de suscripción
+                    <label className="block text-sm text-white">
+                      Resumen diario por correo
+                      <select className="mt-2 block min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3"
+                        value={form.recibirResumenDiarioEmail === undefined ? '' : String(form.recibirResumenDiarioEmail)}
+                        onChange={e => actualizar({ recibirResumenDiarioEmail: e.target.value === 'true' })}>
+                        {guardado.recibirResumenDiarioEmail === undefined && <option value="" disabled>Sin preferencia guardada</option>}
+                        <option value="true">Recibir el resumen</option>
+                        <option value="false">No recibir el resumen</option>
+                      </select>
+                    </label>
+                    {form.recibirResumenDiarioEmail === undefined && (
+                      <p className="text-xs text-neutral-300">
+                        El envío puede seguir activo por defecto. Guardar el contacto conserva la preferencia y el destinatario actuales.
                       </p>
-                    </div>
+                    )}
+                    {form.recibirResumenDiarioEmail === true && (
+                      <Input label="Correo del resumen diario" type="email" autoComplete="off"
+                        value={form.emailNotificacionesResumen}
+                        onChange={e => actualizar({ emailNotificacionesResumen: e.target.value })}
+                        placeholder="Escribe el correo autorizado"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -524,26 +527,24 @@ export function AdminSettingsPage() {
                     type="submit"
                     variant="primary"
                     loading={guardandoNegocio}
-                    disabled={guardandoNegocio}
+                    disabled={guardandoNegocio || cargando || !Object.keys(edicion).length}
                     className="text-xs font-bold bg-amber-500 text-neutral-950 hover:bg-amber-400"
                   >
                     Guardar Cambios del Negocio
                   </Button>
                 </div>
+                </fieldset>
               </form>
             </Card>
           </div>
         )}
 
         {/* PESTAÑA 3: HORARIOS Y DISPONIBILIDAD */}
-        {tabActiva === 'horarios' && (
+        {tabActiva === 'horarios' && datos && (
           <HorariosDisponibilidadCard
             negocioId={negocioActual.id}
-            configInicial={negocioActual.configHorarios}
-            onGuardado={async () => {
-              await refrescarNegocio();
-              setRevisionNegocio(r => r + 1);
-            }}
+            configInicial={datos.configHorarios}
+            onGuardado={refrescarSede}
           />
         )}
 

@@ -3,19 +3,27 @@ import { Building, Save } from 'lucide-react';
 import type { ConfiguracionFiscal, RegimenFiscal } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { erroresEmision } from './preparacionFiscal';
 import { createToast } from '@/components/ui/Toast';
 
 interface ConfiguracionFiscalCardProps {
+  negocioId: string;
   configuracion: ConfiguracionFiscal;
   onGuardar: (config: Partial<ConfiguracionFiscal>) => Promise<void>;
 }
 
 export function ConfiguracionFiscalCard({
+  negocioId,
   configuracion,
   onGuardar,
 }: ConfiguracionFiscalCardProps) {
   const [form, setForm] = useState<ConfiguracionFiscal>({ ...configuracion });
   const [guardando, setGuardando] = useState(false);
+
+  const revisarActivacion = () => erroresEmision(
+    { ...form, habilitado: true, resolucion: configuracion.resolucion }, negocioId
+  );
+  const pendientes = revisarActivacion();
 
   const handleRegimenChange = (nuevoRegimen: RegimenFiscal) => {
     let tarifaPorcentaje = 8;
@@ -54,20 +62,14 @@ export function ConfiguracionFiscalCard({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.razonSocial.trim()) {
-      createToast('La razón social es obligatoria', 'error');
+    // Consultar la resolución vigente, nunca la copia del formulario al abrirse.
+    const errores = revisarActivacion();
+    if (negocioId !== configuracion.negocioId || negocioId !== form.negocioId) {
+      createToast('Espera a que se cargue la configuración de la sede.', 'error');
       return;
     }
-    if (!form.nit.trim()) {
-      createToast('El NIT o documento es obligatorio', 'error');
-      return;
-    }
-
-    if (form.habilitado && (!/^\d{5,15}$/.test(form.nit.replace(/[.\s-]/g, '')) ||
-      form.nit.replace(/[.\s-]/g, '') === '901845123' || !/^\d$/.test(form.dv || '') ||
-      !form.direccionFiscal?.trim() || !form.municipio?.trim() || !form.responsabilidad?.trim() ||
-      !configuracion.resolucion.numeroResolucion)) {
-      createToast('Verifica la identidad, el dígito de verificación, el régimen, la dirección y la resolución.', 'error');
+    if (form.habilitado && errores.length > 0) {
+      createToast(errores[0], 'error');
       return;
     }
 
@@ -101,21 +103,22 @@ export function ConfiguracionFiscalCard({
               Identidad Fiscal y Régimen Tributario
             </h3>
             <p className="text-xs text-neutral-400">
-              Datos que aparecen en tickets térmicos y reportes oficiales DIAN
+              Revisa estos datos antes de activar la numeración.
             </p>
           </div>
         </div>
 
         {/* Switch táctil habilitar POS */}
-        <label className="flex items-center gap-3 cursor-pointer select-none">
+        <label className="flex min-h-11 items-center gap-3 cursor-pointer select-none">
           <input
             type="checkbox"
+            aria-label="Habilitar numeración POS"
             checked={form.habilitado}
             onChange={(e) => setForm({ ...form, habilitado: e.target.checked })}
-            className="sr-only"
+            className="peer sr-only"
           />
           <div
-            className={`flex h-7 w-12 items-center rounded-full p-1 transition-colors ${
+            className={`flex h-7 w-12 items-center rounded-full p-1 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400 ${
               form.habilitado ? 'bg-amber-500' : 'bg-neutral-800'
             }`}
           >
@@ -126,43 +129,59 @@ export function ConfiguracionFiscalCard({
             />
           </div>
           <span className="text-xs font-semibold text-white">
-            {form.habilitado ? 'POS Fiscal Activo' : 'Modo Ticket Estándar'}
+            {form.habilitado ? 'Habilitar numeración POS' : 'Recibos provisionales'}
           </span>
         </label>
       </div>
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-5">
+        <div className="rounded-xl border border-neutral-800 p-4 text-sm" role="status">
+          <p className="font-semibold text-white">
+            {pendientes.length ? 'Antes de activar la numeración' : 'Datos completos para la revisión del servidor'}
+          </p>
+          {pendientes.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-300">
+              {pendientes.map(mensaje => <li key={mensaje}>{mensaje}</li>)}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-neutral-400">
+            Puedes guardar datos parciales con la numeración desactivada.
+          </p>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-razonSocial" className="mb-1 block text-xs font-medium text-neutral-300">
               Razón Social (Titular o Empresa) *
             </label>
             <Input
+              id="fiscal-razonSocial"
               value={form.razonSocial}
               onChange={(e) => setForm({ ...form, razonSocial: e.target.value })}
-              placeholder="Ej: COMERCIALIZADORA GASTRONÓMICA LA PARADA S.A.S."
-              required
+              placeholder="Nombre legal del emisor"
+              required={form.habilitado}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-nombreComercial" className="mb-1 block text-xs font-medium text-neutral-300">
               Nombre Comercial / Establecimiento
             </label>
             <Input
+              id="fiscal-nombreComercial"
               value={form.nombreComercial}
               onChange={(e) => setForm({ ...form, nombreComercial: e.target.value })}
-              placeholder="Ej: LA PARADA COMIDA RÁPIDA"
+              placeholder="Nombre del establecimiento"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-tipoDocumentoIdentidad" className="mb-1 block text-xs font-medium text-neutral-300">
               Tipo de Documento *
             </label>
             <select
+              id="fiscal-tipoDocumentoIdentidad"
               value={form.tipoDocumentoIdentidad}
               onChange={(e) =>
                 setForm({
@@ -179,25 +198,29 @@ export function ConfiguracionFiscalCard({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-nit" className="mb-1 block text-xs font-medium text-neutral-300">
               Número de Identificación (sin DV) *
             </label>
             <Input
+              id="fiscal-nit"
               value={form.nit}
               onChange={(e) => setForm({ ...form, nit: e.target.value })}
               placeholder="Número sin dígito de verificación"
-              required
+              required={form.habilitado}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-dv" className="mb-1 block text-xs font-medium text-neutral-300">
               Dígito Verificación (DV)
             </label>
             <Input
+              id="fiscal-dv"
               value={form.dv}
               onChange={(e) => setForm({ ...form, dv: e.target.value.slice(0, 1) })}
-              placeholder="Ej: 5"
+              aria-label="Dígito de verificación"
+              inputMode="numeric"
+              required={form.habilitado}
               maxLength={1}
             />
           </div>
@@ -237,10 +260,11 @@ export function ConfiguracionFiscalCard({
             ].map((reg) => (
               <button
                 key={reg.id}
+                aria-pressed={Boolean(form.responsabilidad) && form.regimenFiscal === reg.id}
                 type="button"
                 onClick={() => handleRegimenChange(reg.id as RegimenFiscal)}
                 className={`flex flex-col text-left rounded-xl border p-3 transition-colors min-h-[44px] ${
-                  form.regimenFiscal === reg.id
+                  form.responsabilidad && form.regimenFiscal === reg.id
                     ? 'border-amber-400 bg-amber-500/10 text-white'
                     : 'border-neutral-800 bg-neutral-950/60 text-neutral-400 hover:border-neutral-700'
                 }`}
@@ -257,74 +281,90 @@ export function ConfiguracionFiscalCard({
           </div>
         </div>
 
+        {form.tarifaDefault?.porcentaje > 0 && (
+          <label className="flex min-h-11 items-center gap-3 text-sm text-neutral-300">
+            <input
+              type="checkbox" checked={!!form.preciosIncluyenImpuesto}
+              onChange={e => setForm({ ...form, preciosIncluyenImpuesto: e.target.checked })}
+              className="h-5 w-5 accent-amber-500"
+            />
+            Los precios de venta ya incluyen el impuesto seleccionado.
+          </label>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-direccionFiscal" className="mb-1 block text-xs font-medium text-neutral-300">
               Dirección Fiscal del Establecimiento *
             </label>
             <Input
+              id="fiscal-direccionFiscal"
               value={form.direccionFiscal}
               onChange={(e) => setForm({ ...form, direccionFiscal: e.target.value })}
-              placeholder="Ej: Av. 0 # 10-20, Barrio La Playa"
-              required
+              placeholder="Dirección registrada"
+              required={form.habilitado}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-municipio" className="mb-1 block text-xs font-medium text-neutral-300">
               Municipio / Ciudad *
             </label>
             <Input
+              id="fiscal-municipio"
               value={form.municipio}
               onChange={(e) => setForm({ ...form, municipio: e.target.value })}
-              placeholder="Cúcuta"
-              required
+              placeholder="Municipio"
+              required={form.habilitado}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
-              Departamento *
+            <label htmlFor="fiscal-departamento" className="mb-1 block text-xs font-medium text-neutral-300">
+              Departamento
             </label>
             <Input
+              id="fiscal-departamento"
               value={form.departamento}
               onChange={(e) => setForm({ ...form, departamento: e.target.value })}
-              placeholder="Norte de Santander"
-              required
+              placeholder="Departamento"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-telefonoContacto" className="mb-1 block text-xs font-medium text-neutral-300">
               Teléfono de Contacto Fiscal
             </label>
             <Input
+              id="fiscal-telefonoContacto"
               value={form.telefonoContacto}
               onChange={(e) => setForm({ ...form, telefonoContacto: e.target.value })}
-              placeholder="310 123 4567"
+              placeholder="Número de contacto"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-correoFiscal" className="mb-1 block text-xs font-medium text-neutral-300">
               Correo Electrónico para Facturación
             </label>
             <Input
+              id="fiscal-correoFiscal"
               type="email"
               value={form.correoFiscal || ''}
               onChange={(e) => setForm({ ...form, correoFiscal: e.target.value })}
-              placeholder="facturacion@laparada.com"
+              placeholder="Correo del emisor"
             />
           </div>
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-300">
+          <label htmlFor="fiscal-leyendaFiscal" className="mb-1 block text-xs font-medium text-neutral-300">
             Leyenda Fiscal al Pie del Ticket
           </label>
           <Input
+            id="fiscal-leyendaFiscal"
             value={form.leyendaFiscal || ''}
             onChange={(e) => setForm({ ...form, leyendaFiscal: e.target.value })}
             placeholder="Leyenda opcional"
@@ -360,7 +400,7 @@ export function ConfiguracionFiscalCard({
           <Button
             type="submit"
             variant="primary"
-            disabled={guardando}
+            disabled={guardando || (form.habilitado && pendientes.length > 0)}
             className="min-h-[44px] gap-2 font-bold px-6"
           >
             <Save className="h-4 w-4" aria-hidden="true" />

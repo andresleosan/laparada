@@ -229,58 +229,10 @@ export function generarTextoPrecuentaTicket(cuenta: CuentaMesa, negocioNombre: s
   return lineas.join('\n');
 }
 
-/**
- * Plantilla de mesas iniciales predeterminadas para un nuevo restaurante o puesto de comida.
- */
-export function mesasDefaultIniciales(negocioId: string): Omit<Mesa, 'id'>[] {
-  return [
-    {
-      numero: 1,
-      nombre: 'Mesa 1',
-      capacidad: 4,
-      zona: 'Salón Principal',
-      estado: 'libre',
-      negocioId,
-    },
-    {
-      numero: 2,
-      nombre: 'Mesa 2',
-      capacidad: 4,
-      zona: 'Salón Principal',
-      estado: 'libre',
-      negocioId,
-    },
-    {
-      numero: 3,
-      nombre: 'Mesa 3',
-      capacidad: 2,
-      zona: 'Salón Principal',
-      estado: 'libre',
-      negocioId,
-    },
-    {
-      numero: 4,
-      nombre: 'Mesa 4',
-      capacidad: 6,
-      zona: 'Terraza',
-      estado: 'libre',
-      negocioId,
-    },
-    {
-      numero: 5,
-      nombre: 'Mesa 5',
-      capacidad: 4,
-      zona: 'Terraza',
-      estado: 'libre',
-      negocioId,
-    },
-    {
-      numero: 6,
-      nombre: 'Barra 1',
-      capacidad: 2,
-      zona: 'Barra',
-      estado: 'libre',
-      negocioId,
-    },
-  ];
+/** Los números publicados deben identificar una sola mesa dentro del local. */
+export function validarMesaFisica(datos: Pick<Mesa, 'numero' | 'capacidad' | 'nombre' | 'zona'>, numeros: number[] = []) {
+  if (!Number.isSafeInteger(datos.numero) || datos.numero < 1) return 'Indica un número entero positivo de mesa.';
+  if (numeros.includes(datos.numero)) return 'El número ' + datos.numero + ' ya tiene una mesa registrada.';
+  if (!Number.isSafeInteger(datos.capacidad) || datos.capacidad < 1 || datos.capacidad > 50) return 'Indica la capacidad real entre 1 y 50 personas.';
+  if (!datos.nombre.trim() || !datos.zona.trim()) return 'Completa el nombre y la zona de la mesa.';
 }

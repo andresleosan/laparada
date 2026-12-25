@@ -1,42 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, WifiOff } from 'lucide-react';
-import { consultarAlistamiento } from '@/services/alistamientoService';
+import { Circle, AlertCircle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, WifiOff } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
 import type { ControlNegocio, SeccionConfiguracion } from '@/utils/alistamiento';
 
 interface Props {
-  negocioId: string;
+  controles?: ControlNegocio[];
+  cargando: boolean;
+  actualizar: () => void;
   abrirSeccion: (seccion: SeccionConfiguracion) => void;
 }
 
 const estilo = {
+  opcional: { icono: Circle, color: 'text-neutral-400', etiqueta: 'Opcional' },
   listo: { icono: CheckCircle2, color: 'text-emerald-400', etiqueta: 'Listo' },
   revisar: { icono: AlertCircle, color: 'text-amber-400', etiqueta: 'Por revisar' },
   sin_datos: { icono: WifiOff, color: 'text-neutral-400', etiqueta: 'Sin verificar' },
 };
 
-export function AlistamientoNegocio({ negocioId, abrirSeccion }: Props) {
-  const [controles, setControles] = useState<ControlNegocio[] | null>(null);
-  const [revision, setRevision] = useState(0);
-  const [error, setError] = useState(false);
+export function AlistamientoNegocio({ controles, cargando, actualizar, abrirSeccion }: Props) {
   const [abierto, setAbierto] = useState(false);
-
-  useEffect(() => {
-    let activo = true;
-    setControles(null);
-    setError(false);
-    consultarAlistamiento(negocioId)
-      .then(resultado => { if (activo) setControles(resultado); })
-      .catch(() => { if (activo) setError(true); });
-    return () => { activo = false; };
-  }, [negocioId, revision]);
-
-  const listos = controles?.filter(c => c.estado === 'listo').length ?? 0;
   const errores = controles?.filter(c => c.estado === 'sin_datos').length ?? 0;
-  const cargando = !error && !controles;
-  const resumen = error ? 'No se pudo consultar el negocio.'
-    : controles ? listos + ' de ' + controles.length + ' listos' + (errores ? ' · ' + errores + ' sin verificar' : '')
-      : 'Consultando la configuración…';
+  const pendientes = controles?.filter(c => c.estado === 'revisar').length ?? 0;
+  const listos = controles?.filter(c => c.estado === 'listo').length ?? 0;
+  const resumen = cargando ? 'Consultando la configuración…' : !controles ? 'No se pudo consultar el negocio.'
+    : listos + ' listos · ' + pendientes + ' por revisar' + (errores ? ' · ' + errores + ' sin verificar' : '');
 
   return (
     <section aria-label="Preparación del negocio" className="rounded-2xl border border-neutral-800 bg-neutral-900">
@@ -49,14 +37,18 @@ export function AlistamientoNegocio({ negocioId, abrirSeccion }: Props) {
           <ChevronDown size={16} aria-hidden className={'ml-auto text-neutral-400 ' + (abierto ? 'rotate-180' : '')} />
         </button>
         <button type="button" aria-label="Actualizar comprobaciones" title="Actualizar comprobaciones"
-          onClick={() => setRevision(r => r + 1)} disabled={cargando}
+          onClick={actualizar} disabled={cargando}
           className="grid h-11 w-11 place-items-center rounded-xl text-neutral-300 hover:bg-neutral-800">
           <RefreshCw size={16} aria-hidden className={cargando ? 'animate-spin' : ''} />
         </button>
       </div>
       <div hidden={!abierto} id="controles-negocio" className="border-t border-neutral-800 p-3">
+        {!cargando && (!controles || errores > 0) && (
+          <EmptyState title="Hay datos sin verificar" description="Revisa la conexión y los permisos de esta sede."
+            action={{ label: 'Reintentar', onClick: actualizar }} />
+        )}
         <p className="mb-2 px-1 text-xs text-neutral-400">
-          Elige una sección para revisarla. Los roles y servicios necesarios dependen de cómo atiendes.
+          Elige una sección para revisarla. Las opciones que no usas quedan fuera de los pendientes.
         </p>
         <ul className="grid gap-1 sm:grid-cols-2">
           {controles?.map(({ destino, estado, titulo, detalle }) => {
@@ -65,8 +57,10 @@ export function AlistamientoNegocio({ negocioId, abrirSeccion }: Props) {
               <>
                 <Icono size={17} className={'mt-0.5 shrink-0 ' + color} aria-hidden />
                 <span className="flex-1">
-                  <span className="sr-only">{etiqueta}. </span>
-                  <span className="block text-sm font-semibold text-white">{titulo}</span>
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="text-sm font-semibold text-white">{titulo}</span>
+                    <span className={'text-xs ' + color}>{etiqueta}</span>
+                  </span>
                   <span className="text-xs text-neutral-400">{detalle}</span>
                 </span>
                 <ChevronRight size={16} className="shrink-0 self-center text-neutral-500" aria-hidden />
@@ -74,7 +68,7 @@ export function AlistamientoNegocio({ negocioId, abrirSeccion }: Props) {
             );
             const clase = 'flex h-full w-full items-start gap-2 rounded-xl px-2 py-3 text-left hover:bg-neutral-800';
             return (
-              <li key={destino}>
+              <li key={titulo}>
                 {destino === 'usuarios' || destino === 'negocio' || destino === 'horarios'
                   ? <button type="button" className={clase} onClick={() => {
                       setAbierto(false);

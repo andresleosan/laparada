@@ -228,6 +228,12 @@ export const DomicilioCard = React.forwardRef<HTMLDivElement, DomicilioCardProps
             </div>
           </div>
 
+          {domicilio.envioPorConfirmar && esActivo && (
+            <p className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-sm text-amber-200">
+              El envío no está incluido en el total. Confirma su valor con el cliente antes de despachar.
+            </p>
+          )}
+
           {/* Total + Origen + Pago */}
           <div className="mb-3 flex items-center justify-between border-t border-neutral-800 pt-3">
             <div>

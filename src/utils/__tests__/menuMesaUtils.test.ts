@@ -1,8 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   MOTIVOS_LLAMADO_MESERO,
   getMotivoLlamadoMeta,
   generarUrlMenuMesa,
+  coincideQrMesa,
+  comprobarImagenQrMesa,
   generarQrMesaDataUrl,
   calcularResumenCuentaMesa,
   validarAutopedidoMesa,
@@ -46,7 +48,34 @@ describe('menuMesaUtils', () => {
 
     it('maneja slug con espacios y número negativo defensivamente', () => {
       const url = generarUrlMenuMesa('http://localhost:5173', 'Mi-Resto', -5);
-      expect(url).toBe('http://localhost:5173/mesa/mi-resto/1');
+      expect(url).toBe('');
+      expect(generarUrlMenuMesa('/ruta', 'laparada', 1)).toBe('');
+      expect(generarUrlMenuMesa('https://local.example', '', 1)).toBe('');
+      expect(generarUrlMenuMesa('https://local.example', '../otro', 1)).toBe('');
+      expect(generarUrlMenuMesa('https://local.example/panel?origen=1', ' Mi-Resto ', 5))
+        .toBe('https://local.example/mesa/mi-resto/5');
+    });
+
+    it('no valida la lectura de otro local, mesa, dominio o dirección relativa', () => {
+      const url = generarUrlMenuMesa('https://local.example', 'casa', 7);
+      expect(coincideQrMesa(url + '/', url)).toBe(true);
+      for (const texto of ['/mesa/casa/7', url + '?otra=1', url + '5', url.replace('casa', 'otro'),
+        url.replace('local.example', 'otro.example'), 'javascript:alert(1)']) {
+        expect(coincideQrMesa(texto, url)).toBe(false);
+      }
+    });
+
+    it('compara la lectura del navegador y ofrece verificación manual si no está disponible', async () => {
+      const url = 'https://local.example/mesa/casa/7';
+      const imagen = {} as HTMLImageElement;
+      try {
+        vi.stubGlobal('BarcodeDetector', undefined);
+        expect(await comprobarImagenQrMesa(imagen, url)).toBe('manual');
+        const detect = vi.fn().mockResolvedValueOnce([{rawValue: url}]).mockResolvedValueOnce([{rawValue: url + '2'}]);
+        vi.stubGlobal('BarcodeDetector', class { detect = detect; });
+        expect(await comprobarImagenQrMesa(imagen, url)).toBe('coincide');
+        expect(await comprobarImagenQrMesa(imagen, url)).toBe('distinto');
+      } finally { vi.unstubAllGlobals(); }
     });
   });
 

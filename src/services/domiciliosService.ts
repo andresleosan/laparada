@@ -23,6 +23,7 @@ import {
 } from '../types';
 import { requireTenantId } from '@/security/tenantScope';
 import { assertDeliveryTransition, getDeliverySaleId } from '@/utils/deliveryTransitions';
+import { validarTarifario } from '@/utils/tarifarioDomicilios';
 import { prepararEfectosVenta, prepararPorcionesVenta } from '@/services/efectosVenta';
 import { rangoColombia } from '@/utils/transferencias';
 import { obtenerFechaIsoColombia } from '@/utils/tiqueterasUtils';
@@ -479,7 +480,8 @@ export async function getConfiguracionZonasDomicilio(
  */
 export function onConfiguracionZonasDomicilioChange(
   negocioId: string,
-  callback: (config: ConfiguracionZonasDomicilio) => void
+  callback: (config: ConfiguracionZonasDomicilio) => void,
+  onError?: () => void
 ): () => void {
   const tenantId = requireTenantId(negocioId);
   const ref = doc(db, ZONAS_DOMICILIO_COLLECTION, tenantId);
@@ -494,7 +496,8 @@ export function onConfiguracionZonasDomicilioChange(
       callback(mapConfiguracionZonas(snap.id, snap.data() as Record<string, unknown>));
     },
     (error) => {
-      console.warn('Error escuchando zonas de domicilio, usando valores predeterminados:', error);
+      console.warn('Error leyendo el tarifario de domicilio:', error);
+      if (onError) return onError();
       callback(getConfiguracionZonasDefault(tenantId));
     }
   );
@@ -508,6 +511,8 @@ export async function guardarConfiguracionZonasDomicilio(
   input: Omit<ConfiguracionZonasDomicilio, 'id' | 'negocioId' | 'actualizadoEn'>
 ): Promise<ConfiguracionZonasDomicilio> {
   const tenantId = requireTenantId(negocioId);
+  const error = validarTarifario(input);
+  if (error) throw new Error(error);
   const zonasSanitizadas = (input.zonas || []).map((zona, idx) => ({
     id: (zona.id || `zona-${idx + 1}`).trim(),
     nombre: (zona.nombre || `Zona ${idx + 1}`).trim(),
@@ -579,6 +584,7 @@ export async function crearDomicilioDesdePos(
       origen: 'pos',
       estado: 'pendiente',
       rastreoToken: generarTokenRastreoCliente(),
+      envioPorConfirmar: opcionesEnvio?.costoEnvio === undefined,
       ...(typeof opcionesEnvio?.costoEnvio === 'number' && opcionesEnvio.costoEnvio >= 0
         ? { costoEnvio: Math.round(opcionesEnvio.costoEnvio) }
         : {}),

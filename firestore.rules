@@ -365,6 +365,7 @@ service cloud.firestore {
     }
 
     match /mesas/{mesaId} {
+      allow get: if lecturaInicial(mesaId, 'mesa');
       allow read: if canReadTenantDocument() || tenantIsActive(resource.data.negocioId);
       allow create: if canCreateTenantDocument();
       allow update: if canUpdateTenantDocument()

@@ -70,15 +70,14 @@ describe('lecturas y operaciones de domicilios', () => {
     await expect(getDomiciliosEntregados('negocio-a')).rejects.toBe(failure);
   });
 
-  it('retorna zonas predeterminadas si el negocio aún no tiene tarifario guardado', async () => {
+  it('no inventa precios ni cobertura si el negocio aún no tiene tarifario guardado', async () => {
     firestoreMocks.getDoc.mockResolvedValueOnce({
       exists: () => false,
     });
 
     const config = await getConfiguracionZonasDomicilio('laparada');
     expect(config.negocioId).toBe('laparada');
-    expect(config.zonas.length).toBeGreaterThanOrEqual(5);
-    expect(config.habilitarTarifaAutomatica).toBe(true);
+    expect(config).toMatchObject({ id: '', zonas: [], tarifaPorDefecto: 0, tiempoEstimadoPorDefectoMin: 0 });
   });
 
   it('guarda la configuración de zonas sanitizando barrios y montos por tenant', async () => {
@@ -94,8 +93,8 @@ describe('lecturas y operaciones de domicilios', () => {
           id: 'z1',
           nombre: '  Zona Centro ',
           barrios: [' Caobos ', '', 'Centro'],
-          tarifaEnvio: -100,
-          tiempoEstimadoMin: 5,
+          tarifaEnvio: 0,
+          tiempoEstimadoMin: 10,
           pedidoMinimo: 10000,
           activa: true,
         },

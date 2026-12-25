@@ -7,6 +7,10 @@ import { DomicilioCard } from '../DomicilioCard';
 import { AsignarRepartidorModal } from '../AsignarRepartidorModal';
 import { ConfigurarZonasDomicilioModal } from '../ConfigurarZonasDomicilioModal';
 
+vi.mock('@/components/storefront/StorefrontDialog', () => ({
+  StorefrontDialog: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
+}));
+
 const creadoBase = new Date('2026-11-17T18:00:00Z');
 
 const mockDomicilioBase: Domicilio = {
@@ -67,6 +71,13 @@ describe('DomiciliosDespacho components', () => {
     expect(html).toContain('/rastreo/0123456789abcdef0123456789abcdef');
   });
 
+  it('identifica el envío aún pendiente de confirmar sin prometer una tarifa de cero', () => {
+    const html = renderToStaticMarkup(<DomicilioCard
+      domicilio={{ ...mockDomicilioBase, envioPorConfirmar: true, costoEnvio: 0 }}
+      onEstadoChange={vi.fn()} />);
+    expect(html).toContain('El envío no está incluido en el total');
+  });
+
   it('muestra alerta SLA crítica y nombre de repartidor asignado', () => {
     const html = renderToStaticMarkup(
       <DomicilioCard
@@ -108,5 +119,14 @@ describe('DomiciliosDespacho components', () => {
       />
     );
     expect(modalZonas).toBe('');
+  });
+
+  it('ofrece simulación en blanco cuando no hay tarifario publicado', () => {
+    const nuevo = renderToStaticMarkup(<ConfigurarZonasDomicilioModal isOpen
+      configuracion={getConfiguracionZonasDefault('laparada')} onGuardar={vi.fn()} onClose={vi.fn()} />);
+    expect(nuevo).toContain('Probar tarifa sin guardar');
+    expect(nuevo).not.toContain('Restaurar Zonas');
+    expect(nuevo).not.toContain('value="5000"');
+    expect(nuevo).not.toContain('Caobos');
   });
 });

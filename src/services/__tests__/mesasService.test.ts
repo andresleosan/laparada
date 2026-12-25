@@ -75,7 +75,8 @@ describe('mesasService', () => {
 
   describe('crearMesa', () => {
     it('crea una mesa libre con negocioId y valores normalizados', async () => {
-      firestoreMocks.addDoc.mockResolvedValueOnce({ id: 'nueva_m1' });
+      firestoreMocks.getDocs.mockResolvedValueOnce({ empty: true, docs: [] });
+      firestoreMocks.getDoc.mockResolvedValueOnce({ exists: () => false });
 
       const id = await crearMesa('tenant_1', {
         numero: 5,
@@ -84,8 +85,8 @@ describe('mesasService', () => {
         zona: 'Terraza',
       });
 
-      expect(id).toBe('nueva_m1');
-      expect(firestoreMocks.addDoc).toHaveBeenCalledWith(
+      expect(id).toBe('mesa_tenant_1_5');
+      expect(firestoreMocks.setDoc).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
           numero: 5,
@@ -97,6 +98,16 @@ describe('mesasService', () => {
         })
       );
     });
+  });
+
+  it('rechaza números ocupados por una mesa histórica o por un alta simultánea', async () => {
+    const data = { numero: 5, nombre: 'Mesa 5', capacidad: 4, zona: 'Patio' };
+    firestoreMocks.getDocs.mockResolvedValueOnce({ empty: false, docs: [{ id: 'm5', data: () => data }] });
+    await expect(crearMesa('tenant_1', data)).rejects.toThrow(/registrado/);
+    firestoreMocks.getDocs.mockResolvedValueOnce({ empty: true, docs: [] });
+    firestoreMocks.getDoc.mockResolvedValueOnce({ exists: () => true });
+    await expect(crearMesa('tenant_1', data)).rejects.toThrow(/registrado/);
+    expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
   });
 
   describe('actualizarMesa', () => {

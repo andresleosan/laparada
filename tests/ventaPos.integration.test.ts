@@ -100,23 +100,28 @@ describe.runIf(Boolean(process.env.FIRESTORE_EMULATOR_HOST))('venta POS y efecto
     expect(await admin.contar('bitacora_auditoria')).toBe(1);
   }, 30000);
 
-  it('consulta las ocho áreas del negocio desde el servidor y no suma registros de otro local', async () => {
+  it('consulta la preparación del negocio desde el servidor y no suma registros de otro local', async () => {
     await env.withSecurityRulesDisabled(async ctx => {
       const db = ctx.firestore();
       await setDoc(doc(db, 'productos', 'externo'), { negocioId: 'tenantB', nombre: 'Sin receta' });
       await setDoc(doc(db, 'inventario', 'externo'), { negocioId: 'tenantB', stockActual: 0 });
       await setDoc(doc(db, 'mesas', 'externa'), { negocioId: 'tenantB', capacidad: 4 });
-      await setDoc(doc(db, 'negocios', negocioId, 'cuentas_transferencia', 'activa'), {
+      await setDoc(doc(db, 'configuraciones_zonas_domicilio', negocioId), {
+        negocioId, tarifaPorDefecto: 0, tiempoEstimadoPorDefectoMin: 20, habilitarTarifaAutomatica: false, zonas: [],
+      });
+      await setDoc(doc(db, 'negocios', negocioId, 'cuentas_transferencia', 'Nequi_3001234567'), {
         negocioId, entidad: 'Nequi', alias: 'Caja', destino: '3001234567', activa: true,
       });
     });
     const admin = await cargar('admin');
     const { consultarAlistamiento } = await import('../src/services/alistamientoService');
     const controles = await consultarAlistamiento(negocioId);
-    expect(controles).toHaveLength(8);
+    expect(controles).toHaveLength(12);
+    expect(controles.find(c => c.destino === '/domicilios?zonas=1')?.detalle).toContain('Tarifa fija');
+    expect(controles.find(c => c.titulo === 'Acreditaciones de hoy')?.detalle).toContain('0 de 1');
     expect(controles.filter(c => c.estado === 'sin_datos')).toEqual([]);
     expect(controles.filter(c => c.estado === 'listo').map(c => c.destino)).toEqual([
-      '/inventario', '/productos', '/transferencias',
+      'usuarios', '/productos', '/domicilios?zonas=1', '/inventario', '/recetario', '/transferencias',
     ]);
     expect(controles.find(c => c.destino === 'usuarios')?.detalle).toContain('1 en caja');
     expect(controles.find(c => c.destino === '/productos')?.detalle).toContain('1 de 1');

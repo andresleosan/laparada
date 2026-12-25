@@ -254,6 +254,7 @@ export function Carrito({
   const [direccion, setDireccion] = useState('');
   const [barrio, setBarrio] = useState('');
   const [incluirCostoEnvio, setIncluirCostoEnvio] = useState(false);
+  const [tarifaManual, setTarifaManual] = useState('');
   const [fotoTransferencia, setFotoTransferencia] = useState<File | null>(null);
   const [previewFoto, setPreviewFoto] = useState<string>('');
   const [error, setError] = useState('');
@@ -346,6 +347,12 @@ export function Carrito({
     [configZonasDomicilio]
   );
 
+  const hayTarifario = Boolean(configZonasActiva.id);
+  useEffect(() => {
+    setTarifaManual('');
+    setIncluirCostoEnvio(false);
+  }, [configZonasActiva.negocioId, hayTarifario, barrio]);
+
   const barriosDisponibles = useMemo(
     () => listarBarriosDisponibles(configZonasActiva),
     [configZonasActiva]
@@ -359,6 +366,7 @@ export function Carrito({
   useEffect(() => {
     if (tipoEntrega !== 'domicilio' || items.length === 0) {
       setIncluirCostoEnvio(false);
+      setTarifaManual('');
     }
     if (tipoEntrega !== 'mostrador' || items.length === 0) {
       setBonoSeleccionado(null);
@@ -395,8 +403,11 @@ export function Carrito({
     return calcularTotalesConDescuentoYPropina(subtotal, descuentoActivo, propinaCalculada);
   }, [subtotal, descuentoActivo, opcionPropina, propinaLibre]);
 
-  const costoEnvioAplicado =
-    tipoEntrega === 'domicilio' && incluirCostoEnvio ? resolucionTarifaEnvio.tarifaEnvio : 0;
+  const montoManual = Number(tarifaManual);
+  const manualValido = Number.isSafeInteger(montoManual) && montoManual >= 0;
+  const costoEnvioAplicado = tipoEntrega !== 'domicilio' ? 0
+    : !hayTarifario ? (manualValido ? montoManual : 0)
+    : incluirCostoEnvio ? resolucionTarifaEnvio.tarifaEnvio : 0;
   const total = totales.total + costoEnvioAplicado;
   const propina = totales.propina;
   const descuentoCOP = totales.descuentoCOP;
@@ -429,6 +440,10 @@ export function Carrito({
 
   const transferenciaBloqueada = excedenteAPagar > 0 && metodoPago === 'transferencia' && !transferenciaActiva;
   const handleRegistrarVenta = async () => {
+    if (tipoEntrega === 'domicilio' && !hayTarifario && !manualValido) {
+      setError('La tarifa acordada debe ser un importe entero en pesos.');
+      return;
+    }
     if (transferenciaBloqueada) {
       setError('No se ha verificado una cuenta receptora activa.');
       return;
@@ -586,9 +601,11 @@ export function Carrito({
         descuentoActivo?.codigoCupon,
         tipoEntrega === 'domicilio'
           ? {
-              costoEnvio: costoEnvioAplicado,
-              zonaDomicilioNombre: resolucionTarifaEnvio.zona?.nombre,
-              tiempoEstimadoMin: resolucionTarifaEnvio.tiempoEstimadoMin,
+              ...(hayTarifario || tarifaManual ? { costoEnvio: costoEnvioAplicado } : {}),
+              ...(hayTarifario && {
+                zonaDomicilioNombre: resolucionTarifaEnvio.zona?.nombre,
+                tiempoEstimadoMin: resolucionTarifaEnvio.tiempoEstimadoMin,
+              }),
               tipoServicio: 'domicilio',
               ...(resumenEmpaque.costoTotalCOP > 0 ? { costoEmpaque: resumenEmpaque.costoTotalCOP } : {}),
               ...(alergiasLimpias ? { alergiasComensal: alergiasLimpias } : {}),
@@ -972,7 +989,7 @@ export function Carrito({
           {costoEnvioAplicado > 0 && (
             <div className="flex justify-between text-sm">
               <span className="text-sky-400 font-medium">
-                Domicilio ({resolucionTarifaEnvio.zona?.nombre || 'Estándar'}):
+                Domicilio ({hayTarifario ? resolucionTarifaEnvio.zona?.nombre || 'Estándar' : 'Acordado'}):
               </span>
               <span className="text-sky-400 font-bold">+{formatCOP(costoEnvioAplicado)}</span>
             </div>
@@ -1211,6 +1228,21 @@ export function Carrito({
                 </option>
               ))}
             </datalist>
+            {!hayTarifario ? (
+              <div className="space-y-2 rounded-xl border border-amber-400/30 bg-neutral-950 p-3">
+                <label className="block text-sm font-bold text-neutral-100">
+                  Envío acordado para este pedido (COP)
+                  <input type="number" step="1" min="0" inputMode="numeric" value={tarifaManual}
+                    onChange={e => setTarifaManual(e.target.value)}
+                    className="mt-2 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3" />
+                </label>
+                <p role="status" className="text-xs leading-relaxed text-amber-200">
+                  {!manualValido ? 'Usa pesos enteros sin valores negativos.'
+                    : tarifaManual ? 'La tarifa se aplica solo a este pedido.'
+                    : 'Sin tarifario disponible. El envío no está incluido en el total. Confirma el valor antes de despachar.'}
+                </p>
+              </div>
+            ) : (
             <div className="rounded-xl border border-neutral-800 bg-neutral-950/90 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-neutral-300">
@@ -1254,6 +1286,7 @@ export function Carrito({
                 )
               )}
             </div>
+            )}
           </>
         )}
 

@@ -7,7 +7,7 @@ import {
   filtrarMesas,
   getBadgeEstadoMesa,
   generarTextoPrecuentaTicket,
-  mesasDefaultIniciales,
+  validarMesaFisica,
 } from '../mesasUtils';
 import type { CuentaMesa, Mesa, RondaComanda } from '@/types/mesa';
 import type { ItemVenta } from '@/types';
@@ -218,14 +218,12 @@ describe('mesasUtils', () => {
     });
   });
 
-  describe('mesasDefaultIniciales', () => {
-    it('genera 6 mesas iniciales con negocioId asignado', () => {
-      const defaults = mesasDefaultIniciales('mi_negocio');
-      expect(defaults).toHaveLength(6);
-      expect(defaults.every((m) => m.negocioId === 'mi_negocio')).toBe(true);
-      expect(defaults.every((m) => m.estado === 'libre')).toBe(true);
-      expect(defaults[0].numero).toBe(1);
-      expect(defaults[5].nombre).toBe('Barra 1');
-    });
+  it('valida la capacidad física y el número de mesa antes de publicarla', () => {
+    const mesa = { nombre: 'Mesa 1', capacidad: 3, numero: 1, zona: 'Patio' };
+    expect(validarMesaFisica(mesa)).toBeUndefined();
+    expect(validarMesaFisica(mesa, [1])).toMatch(/ya tiene/);
+    expect(validarMesaFisica({ ...mesa, capacidad: 0 })).toMatch(/capacidad/);
+    expect(validarMesaFisica({ ...mesa, numero: 1.5 })).toMatch(/entero/);
+    expect(validarMesaFisica({ ...mesa, zona: ' ' })).toMatch(/zona/);
   });
 });

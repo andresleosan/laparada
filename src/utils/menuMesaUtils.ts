@@ -67,10 +67,46 @@ export function getMotivoLlamadoMeta(motivo: MotivoLlamadoMesero): MotivoLlamado
  * Genera la URL pública interactiva para el menú de una mesa específica
  */
 export function generarUrlMenuMesa(baseUrl: string, slug: string, numeroMesa: number): string {
-  const cleanBase = (baseUrl || '').trim().replace(/\/+$/, '');
-  const cleanSlug = (slug || 'laparada').trim().toLowerCase();
-  const num = Math.max(1, Math.floor(Number(numeroMesa) || 1));
-  return `${cleanBase}/mesa/${cleanSlug}/${num}`;
+  const negocio = slug.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(negocio) || !Number.isSafeInteger(numeroMesa) || numeroMesa < 1) return '';
+  try {
+    const base = new URL(baseUrl);
+    if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password) return '';
+    return new URL('/mesa/' + negocio + '/' + numeroMesa, base.origin).href;
+  } catch {
+    return '';
+  }
+}
+
+/** Una lectura nunca abre la URL recibida. Solo se compara con el destino del QR generado. */
+export function coincideQrMesa(lectura: string, esperado: string): boolean {
+  try {
+    const url = new URL(lectura.trim());
+    const destino = new URL(esperado);
+    return ['https:', 'http:'].includes(destino.protocol) &&
+      /^\/mesa\/[a-z0-9][a-z0-9_-]*\/[1-9]\d*$/.test(destino.pathname) &&
+      !url.username && !url.password && !url.hash && !url.search &&
+      url.origin === destino.origin && url.pathname.replace(/\/$/, '') === destino.pathname;
+  } catch {
+    return false;
+  }
+}
+
+type DetectorQr = new (config: { formats: string[] }) => {
+  detect: (imagen: HTMLImageElement) => Promise<Array<{ rawValue: string }>>;
+};
+
+/** La imagen se comprueba localmente, sin enviar datos ni pedir acceso a la cámara. */
+export async function comprobarImagenQrMesa(imagen: HTMLImageElement, esperado: string): Promise<'coincide' | 'distinto' | 'manual'> {
+  const Detector = (globalThis as typeof globalThis & { BarcodeDetector?: DetectorQr }).BarcodeDetector;
+  if (!Detector) return 'manual';
+  try {
+    const lecturas = await new Detector({ formats: ['qr_code'] }).detect(imagen);
+    if (!lecturas.length) return 'manual';
+    return lecturas.length === 1 && coincideQrMesa(lecturas[0].rawValue, esperado) ? 'coincide' : 'distinto';
+  } catch {
+    return 'manual';
+  }
 }
 
 /**
@@ -82,7 +118,7 @@ export async function generarQrMesaDataUrl(
 ): Promise<string> {
   const defaultOptions: QRCode.QRCodeToDataURLOptions = {
     errorCorrectionLevel: 'H',
-    margin: 2,
+    margin: 4,
     width: 600,
     color: {
       dark: '#0A0A0A',
@@ -235,7 +271,7 @@ export async function generarTarjetonMesaBlob(opciones: {
 }): Promise<Blob> {
   const qrDataUrl = await generarQrMesaDataUrl(opciones.urlMesa, {
     width: 650,
-    margin: 1,
+    margin: 4,
     color: { dark: '#0A0A0A', light: '#FFFFFF' },
   });
 

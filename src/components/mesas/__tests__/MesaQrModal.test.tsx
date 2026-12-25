@@ -39,10 +39,19 @@ describe('MesaQrModal', () => {
     expect(html).toContain('Código QR de Mesa');
     expect(html).toContain('Mesa Terraza 4');
     expect(html).toContain('Terraza');
+    expect(html).toContain('https://laparada.pages.dev/mesa/laparada/4');
+    expect(html).toContain('Comparar enlace escaneado');
     expect(html).toContain('Copiar Link');
     expect(html).toContain('Probar Vista');
     expect(html).toContain('Solo QR (PNG)');
     expect(html).toContain('Tarjetón Mesa');
+  });
+
+  it('bloquea un QR ambiguo y no elige la primera mesa por defecto', () => {
+    const html = renderToStaticMarkup(<MesaQrModal isOpen mesa={mesaMock} negocioSlug="laparada"
+      numeroDuplicado onClose={vi.fn()} />);
+    expect(html).toContain('Hay varias mesas con este número');
+    expect(html).not.toContain('/mesa/laparada/');
   });
 
   it('no renderiza si la mesa es null', () => {

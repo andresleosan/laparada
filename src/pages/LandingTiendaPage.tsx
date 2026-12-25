@@ -58,6 +58,7 @@ import { Negocio, DEFAULT_NEGOCIO_ID } from '@/types/negocio';
 import { descuentoWeb } from '../../firebase-functions/src/orders/cuponStorefront';
 import { createPublicOrder, transferenciaDisponible } from '@/services/publicOrderService';
 import { formatCOP } from '@/utils/formatCOP';
+import { InformacionSede } from '@/components/storefront/InformacionSede';
 import { evaluarDisponibilidadNegocio } from '@/utils/horariosUtils';
 import {
   FILTRO_DIETETICO_VACIO,
@@ -188,11 +189,11 @@ function getCategoryTag(nombre: string): { label: string; tagColor: string } {
 
 // Copy único del hero: habla del bocado, no de la plataforma.
 const HERO_COPY = {
-  kicker: 'Cocina abierta',
+  kicker: 'Menú del local',
   title: 'Se parte. Estira.',
   accent: 'Desaparece.',
-  lead: 'Arepas, tequeños, panceroti y parrilla que se preparan cuando tú los pides. Nada esperando bajo una lámpara.',
-  marks: ['Se prepara al pedirlo', 'Entrega coordinada', 'Efectivo o transferencia'],
+  lead: 'Elige tus favoritos del menú y arma tu pedido para compartir o disfrutar en casa.',
+  marks: ['Pedido en línea', 'Entrega coordinada', 'Pago en efectivo'],
 } as const;
 
 function getCartLimitMessage(reason: StorefrontCartLimitReason): string {
@@ -270,9 +271,21 @@ export function LandingTiendaPage() {
   const contacto = telefonoPublico(negocioActual?.telefono)
     || (activeNegocioId === DEFAULT_NEGOCIO_ID ? telefonoPublico(import.meta.env.VITE_WHATSAPP_PHONE) : undefined);
   const enlaceContacto = enlaceContactoPublico(contacto, 'Hola ' + nombreTienda + ', quiero hacer un pedido');
+  const [ahoraLocal, setAhoraLocal] = useState(Date.now);
+  useEffect(() => {
+    if (!negocioActual?.configHorarios) return;
+    const actualizar = () => setAhoraLocal(Date.now());
+    actualizar();
+    const intervalo = window.setInterval(actualizar, 60_000);
+    window.addEventListener('focus', actualizar);
+    return () => {
+      window.clearInterval(intervalo);
+      window.removeEventListener('focus', actualizar);
+    };
+  }, [negocioActual?.configHorarios]);
   const disponibilidadNegocio = useMemo(
-    () => evaluarDisponibilidadNegocio(negocioActual?.configHorarios),
-    [negocioActual?.configHorarios]
+    () => evaluarDisponibilidadNegocio(negocioActual?.configHorarios, ahoraLocal),
+    [negocioActual?.configHorarios, ahoraLocal]
   );
   const categoriasDB = usePublicCategorias(activeNegocioId);
 
@@ -812,8 +825,10 @@ export function LandingTiendaPage() {
     e.preventDefault();
     if (carrito.length === 0) return;
 
-    if (!disponibilidadNegocio.disponible) {
-      createToast(disponibilidadNegocio.motivo, 'error');
+    const alConfirmar = evaluarDisponibilidadNegocio(negocioActual?.configHorarios);
+    if (!alConfirmar.disponible) {
+      setAhoraLocal(Date.now());
+      createToast(alConfirmar.motivo, 'error');
       return;
     }
 
@@ -987,8 +1002,8 @@ export function LandingTiendaPage() {
             <MapPin size={12} className="text-amber-400" />
             <span>
               {negocioActual?.ciudad
-                ? `Punto físico en ${negocioActual.ciudad} & Domicilios`
-                : 'Punto físico & Domicilios'}
+                ? `Menú de ${negocioActual.ciudad}`
+                : 'Menú digital'}
             </span>
           </span>
           {enlaceContacto ? <a
@@ -1906,67 +1921,12 @@ export function LandingTiendaPage() {
             </aside>
           </div>
 
-        {/* 5. Sección de Confianza: Horarios, Cobertura y Métodos de Pago Reales */}
-        <section className="rounded-3xl border border-neutral-800 bg-neutral-900/95 p-6 shadow-2xl sm:p-8">
-          <div className="max-w-3xl mx-auto text-center space-y-2 mb-8">
-            <h3 className="text-2xl sm:text-3xl font-display font-black text-white">
-              Punto de Venta & Cobertura de Domicilios
-            </h3>
-            <p className="text-xs sm:text-sm text-neutral-400">
-              Disfruta de la mejor comida rápida en nuestro punto físico o en la comodidad de tu casa.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Tarjeta 1: Horarios */}
-            <div className="p-5 bg-neutral-950 rounded-2xl border border-neutral-800 space-y-3">
-              <span className="block h-1 w-10 rounded-full bg-amber-400" aria-hidden="true" />
-              <h4 className="font-display text-base font-black text-white">Horarios de Atención</h4>
-              <ul className="text-xs text-neutral-300 space-y-1.5">
-                <li className="flex justify-between">
-                  <span className="text-neutral-400">Atención:</span>
-                  <span className="font-semibold text-white">7:00 AM – 11:30 PM</span>
-                </li>
-                <li className="text-[11px] text-emerald-400 pt-1">
-                  Abierto de Lunes a Domingo
-                </li>
-              </ul>
-            </div>
-
-            {/* Tarjeta 2: Tiempos & Cobertura */}
-            <div className="p-5 bg-neutral-950 rounded-2xl border border-neutral-800 space-y-3">
-              <span className="block h-1 w-10 rounded-full bg-emerald-400" aria-hidden="true" />
-              <h4 className="font-display text-base font-black text-white">Tiempos & Entrega</h4>
-              <ul className="text-xs text-neutral-300 space-y-1.5">
-                <li className="flex justify-between">
-                  <span className="text-neutral-400">Tiempo promedio:</span>
-                  <span className="font-semibold text-emerald-400">25 a 35 minutos</span>
-                </li>
-                <li className="flex justify-between">
-                  <span className="text-neutral-400">Empaque:</span>
-                  <span className="font-semibold text-white">Térmico & Sellado</span>
-                </li>
-                <li className="text-[11px] text-neutral-400 pt-1">
-                  Cobertura en todo el perímetro urbano.
-                </li>
-              </ul>
-            </div>
-
-            {/* Tarjeta 3: Métodos de Pago */}
-            <div className="p-5 bg-neutral-950 rounded-2xl border border-neutral-800 space-y-3">
-              <span className="block h-1 w-10 rounded-full bg-sky-400" aria-hidden="true" />
-              <h4 className="font-display text-base font-black text-white">Medios de Pago</h4>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
-                  Efectivo
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-300 text-[11px] font-bold">
-                  Transferencia manual
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
+        <InformacionSede
+          horarios={negocioActual?.configHorarios}
+          direccion={negocioActual?.direccion}
+          tieneTarifario={tieneTarifario}
+          barrios={barriosDisponibles.length}
+        />
         </div>
       </main>
 
@@ -2691,7 +2651,7 @@ export function LandingTiendaPage() {
         </div>
         <p className="max-w-md mx-auto text-neutral-400 text-[11px]">
           {esInsignia ? (
-            'Comida rápida artesanal & tradicional. Domicilios en toda la ciudad.'
+            'Consulta la disponibilidad de entrega para tu dirección.'
           ) : (
             <>
               {negocioActual?.direccion ? `${negocioActual.direccion} • ` : ''}

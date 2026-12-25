@@ -299,6 +299,7 @@ export interface Domicilio {
   entregadoEn?: Timestamp;
   ventaId?: string;        // Se establece cuando se marca como entregado
   rastreoToken?: string;   // Token público para seguimiento sin login en /rastreo/:token
+  envioPorConfirmar?: boolean; // El envío no estaba incluido al registrar el pedido.
   costoEnvio?: number;     // Tarifa de domicilio cobrada o asociada a la zona (COP)
   zonaDomicilioNombre?: string; // Nombre de la zona de cobertura detectada
   tiempoEstimadoMin?: number;   // Tiempo estimado de entrega en minutos

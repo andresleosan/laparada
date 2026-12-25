@@ -3,7 +3,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  addDoc,
   runTransaction,
   type Transaction,
   updateDoc,
@@ -32,7 +31,7 @@ import type {
 import {
   calcularConsolidadoItems,
   calcularTotalCuenta,
-  mesasDefaultIniciales,
+  validarMesaFisica,
 } from '@/utils/mesasUtils';
 import {
   validarTrasladoMesa,
@@ -109,11 +108,13 @@ export async function crearMesa(
 ): Promise<string> {
   const tenantId = requireTenantId(negocioId);
 
-  const numero = Math.max(1, Math.floor(Number(data.numero) || 1));
-  const nombre = (data.nombre || `Mesa ${numero}`).trim();
-  const capacidad = Math.max(1, Math.floor(Number(data.capacidad) || 4));
-  const zona = (data.zona || 'Salón Principal').trim();
-
+  const error = validarMesaFisica(data);
+  if (error) throw new Error(error);
+  const { numero, capacidad } = data;
+  const nombre = data.nombre.trim();
+  const zona = data.zona.trim();
+  // Las mesas antiguas usan identificadores aleatorios. Conservamos sus QR por número.
+  if (await getMesaPorNumero(tenantId, numero)) throw new Error('El número de mesa ya está registrado.');
   const nuevaMesa: Omit<Mesa, 'id'> = {
     numero,
     nombre,
@@ -126,8 +127,12 @@ export async function crearMesa(
     actualizadoEn: Timestamp.now(),
   };
 
-  const docRef = await addDoc(collection(db, 'mesas'), nuevaMesa);
-  return docRef.id;
+  const ref = doc(db, 'mesas', 'mesa_' + tenantId + '_' + numero);
+  return runTransaction(db, async tx => {
+    if ((await tx.get(ref)).exists()) throw new Error('El número de mesa ya está registrado.');
+    tx.set(ref, nuevaMesa);
+    return ref.id;
+  });
 }
 
 /**
@@ -154,7 +159,11 @@ export async function actualizarMesa(
   if (updates.nombre !== undefined) patch.nombre = updates.nombre.trim();
   if (updates.zona !== undefined) patch.zona = updates.zona.trim();
   if (updates.capacidad !== undefined) patch.capacidad = Math.max(1, Math.floor(updates.capacidad));
-  if (updates.numero !== undefined) patch.numero = Math.max(1, Math.floor(updates.numero));
+  if (updates.numero !== undefined && updates.numero !== mesaSnap.data().numero) {
+    if (!Number.isSafeInteger(updates.numero) || updates.numero < 1) throw new Error('Número de mesa no válido.');
+    if (await getMesaPorNumero(tenantId, updates.numero)) throw new Error('El número de mesa ya está registrado.');
+    patch.numero = updates.numero;
+  }
 
   await updateDoc(mesaRef, patch);
 }
@@ -178,26 +187,6 @@ export async function eliminarMesa(negocioId: string, mesaId: string): Promise<v
   }
 
   await deleteDoc(mesaRef);
-}
-
-/**
- * Inicializa las 6 mesas por defecto para un nuevo restaurante.
- */
-export async function inicializarMesasDefault(negocioId: string): Promise<void> {
-  const tenantId = requireTenantId(negocioId);
-  const actuales = await getMesas(tenantId);
-  if (actuales.length > 0) return;
-
-  const defaults = mesasDefaultIniciales(tenantId);
-  const mesasRef = collection(db, 'mesas');
-
-  for (const mesa of defaults) {
-    await addDoc(mesasRef, {
-      ...mesa,
-      creadoEn: Timestamp.now(),
-      actualizadoEn: Timestamp.now(),
-    });
-  }
 }
 
 /**
@@ -1076,6 +1065,7 @@ export async function getMesaPorNumero(
 
   const snapshot = await getDocs(q);
   if (snapshot.empty) return null;
+  if (snapshot.docs.length !== 1) throw new Error('Hay más de una mesa registrada con este número. Revisa el salón.');
   const docSnap = snapshot.docs[0];
   return {
     ...(docSnap.data() as Omit<Mesa, 'id'>),

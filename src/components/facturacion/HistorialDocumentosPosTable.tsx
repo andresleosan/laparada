@@ -1,3 +1,4 @@
+import { erroresEmision } from './preparacionFiscal';
 import { useMemo, useState } from 'react';
 import { Search, FileSpreadsheet, Eye } from 'lucide-react';
 import type { ConfiguracionFiscal, TicketVentaData, Venta } from '@/types';
@@ -7,6 +8,7 @@ import { formatCOP } from '@/utils/formatCOP';
 import { descargarHistorialPosCsv } from '@/utils/facturacionUtils';
 
 interface HistorialDocumentosPosTableProps {
+  negocioId: string;
   ventas: Venta[];
   configuracion: ConfiguracionFiscal;
   onEmitir?: (venta: Venta) => Promise<void>;
@@ -14,6 +16,7 @@ interface HistorialDocumentosPosTableProps {
 }
 
 export function HistorialDocumentosPosTable({
+  negocioId,
   ventas,
   configuracion,
   onVerTicket,
@@ -162,6 +165,8 @@ export function HistorialDocumentosPosTable({
             ) : (
               ventasFiltradas.map((v) => {
                 const esAnulada = v.estado === 'anulada';
+                const impedimento = !esAnulada && !v.consecutivoFiscal && configuracion.habilitado
+                  ? erroresEmision(configuracion, negocioId, v)[0] : undefined;
                 const consecutivo = v.consecutivoFiscal || `#${v.id.slice(-6).toUpperCase()}`;
 
                 return (
@@ -204,7 +209,7 @@ export function HistorialDocumentosPosTable({
                     <td className="px-4 py-3 text-center">
                       {onEmitir && configuracion.habilitado && !v.consecutivoFiscal && !esAnulada && (
                         <Button
-                          type="button" size="sm" disabled={emitiendo}
+                          type="button" size="sm" disabled={emitiendo || !!impedimento}
                           onClick={async () => {
                             setEmitiendo(true);
                             try { await onEmitir(v); } finally { setEmitiendo(false); }
@@ -212,6 +217,9 @@ export function HistorialDocumentosPosTable({
                         >
                           Emitir folio
                         </Button>
+                      )}
+                      {impedimento && (
+                        <p className="mt-1 max-w-56 font-sans text-xs text-amber-400">{impedimento}</p>
                       )}
                       <Button
                         type="button"

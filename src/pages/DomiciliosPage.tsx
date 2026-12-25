@@ -153,6 +153,8 @@ export const DomiciliosPage: React.FC = () => {
     getConfiguracionZonasDefault(negocioActual.id)
   );
   const [modalZonasOpen, setModalZonasOpen] = useState(false);
+  const [estadoZonas, setEstadoZonas] = useState<'cargando' | 'listo' | 'error'>('cargando');
+  const [recargaZonas, setRecargaZonas] = useState(0);
   const [domicilioParaReclamo, setDomicilioParaReclamo] = useState<Domicilio | null>(null);
 
   const playedNotifications = useRef<Set<string>>(new Set());
@@ -173,9 +175,13 @@ export const DomiciliosPage: React.FC = () => {
   // Suscripción al tarifario de zonas del negocio
   useEffect(() => {
     setConfigZonas(getConfiguracionZonasDefault(negocioActual.id));
-    const unsub = onConfiguracionZonasDomicilioChange(negocioActual.id, setConfigZonas);
-    return () => unsub();
-  }, [negocioActual.id]);
+    setEstadoZonas('cargando');
+    setModalZonasOpen(esAdmin && new URLSearchParams(window.location.search).get('zonas') === '1');
+    return onConfiguracionZonasDomicilioChange(negocioActual.id, config => {
+      setConfigZonas(config);
+      setEstadoZonas('listo');
+    }, () => setEstadoZonas('error'));
+  }, [negocioActual.id, esAdmin, recargaZonas]);
 
   // Suscripción a colaboradores con cargo domiciliario
   useEffect(() => {
@@ -409,11 +415,12 @@ export const DomiciliosPage: React.FC = () => {
             {esAdmin && (
               <button
                 type="button"
-                onClick={() => setModalZonasOpen(true)}
+                disabled={estadoZonas === 'cargando'}
+                onClick={() => estadoZonas === 'error' ? setRecargaZonas(n => n + 1) : setModalZonasOpen(true)}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-950/50"
               >
                 <MapIcon className="h-4 w-4" aria-hidden="true" />
-                <span>Zonas y Tarifas</span>
+                <span>{estadoZonas === 'error' ? 'Reintentar lectura del tarifario' : 'Zonas y Tarifas'}</span>
               </button>
             )}
 
@@ -782,7 +789,7 @@ export const DomiciliosPage: React.FC = () => {
 
       {/* Modal de configuración de zonas y barrios */}
       <ConfigurarZonasDomicilioModal
-        isOpen={modalZonasOpen}
+        isOpen={modalZonasOpen && esAdmin && estadoZonas === 'listo' && configZonas.negocioId === negocioActual.id}
         configuracion={configZonas}
         onGuardar={handleGuardarZonas}
         onClose={() => setModalZonasOpen(false)}

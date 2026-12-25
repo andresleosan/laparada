@@ -37,7 +37,6 @@ const mockUseMesas = {
   cobrarMesaAction: vi.fn(),
   cancelarCuentaAction: vi.fn(),
   crearMesaAction: vi.fn(),
-  autoInicializarMesas: vi.fn(),
 };
 
 vi.mock('@/context/NegocioContext', () => ({
@@ -79,6 +78,14 @@ describe('MesasPage', () => {
     expect(html).toContain('Mesa 1');
     expect(html).toContain('Mesa 2');
     expect(html).toContain('Mesa 3');
+  });
+
+  it('abre el registro desde el alistamiento sin ofrecer mesas de ejemplo', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/mesas?nueva=1']}><MesasPage /></MemoryRouter>
+    );
+    expect(html).toContain('Crear Mesa y ver QR');
+    expect(html).not.toContain('Auto-crear 6 Mesas');
   });
 
   it('renderiza botón de Nueva Mesa y filtros por estado', () => {

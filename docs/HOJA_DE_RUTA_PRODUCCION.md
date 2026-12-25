@@ -1284,13 +1284,23 @@ Las tareas completadas son cambios técnicos. Los criterios de aceptación opera
 - [x] **Tarea 120 — Verificación de App Check, recursos de los dos sitios y CORS de respaldo.** `Argon (High)`
 - [x] **Tarea 121 — Inventario histórico agregado y contadores por cliente con ventanas reutilizables.** `Argon (Medium)`
 
+## Preparación técnica para el primer turno
+
+- [x] **Tarea 128 — Distinguir los datos pendientes de sede, personal, horarios, recetas, inventario y acreditaciones.** `Argon (Medium)`
+- [x] **Tarea 129 — Validar la numeración antes de habilitarla y comprobar patrones de impresión de 58 y 80 mm sin crear ventas.** `Argon (High)`
+- [x] **Tarea 130 — Simular tarifas antes de guardar y distinguir el envío acordado del pendiente en caja.** `Argon (High)`
+- [x] **Tarea 131 — Retirar las mesas simuladas, evitar altas duplicadas y comparar el enlace de cada QR.** `Argon (High)`
+- [x] **Tarea 132 — Comprobar los metadatos de la copia con un comando de lectura y verificar el aislamiento de los perfiles antiguos en emuladores.** `Argon (High)`
+- [x] **Tarea 133 — Confirmar la recepción por correo del simulacro de alerta y su recuperación.** `Argon (Medium)`
+- [x] **Tarea 134 — Retirar los horarios, tiempos y coberturas de ejemplo de la tienda y reevaluar el horario al confirmar.** `Argon (Medium)`
+
 ## Cierre operativo pendiente
 
 - [ ] **Tarea 122 — Confirmar sede, contacto, horarios, personal, tarifas, mesas, menú y existencias reales.** `Argon (Medium)`
 - [ ] **Tarea 123 — Validar datos fiscales, cuentas y PUC con el operador antes de habilitar los servicios que correspondan.** `Argon (High)`
 - [x] **Tarea 127 — Copia diaria y recuperación puntual de siete días autorizadas y activas. Correo vinculado a las tres políticas de alerta.** `Argon (High)`
 - [ ] **Tarea 124 — Validar la primera copia diaria completada y decidir la retención del registro heredado.** `Argon (High)`
-- [ ] **Tarea 125 — Definir suplente y presupuesto. Verificar recepción de una alerta y su recuperación.** `Argon (Medium)`
+- [ ] **Tarea 125 — Definir suplente y umbral de gasto.** `Argon (Medium)`
 - [ ] **Tarea 126 — Aceptación en la caja física, impresión y lectura privada autorizada en ambos alojamientos.** `Argon (High)`
 
 WhatsApp queda aplazado por solicitud del propietario.

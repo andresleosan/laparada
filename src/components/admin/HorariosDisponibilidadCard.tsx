@@ -9,6 +9,7 @@ import {
   Sparkles,
   AlertTriangle,
 } from 'lucide-react';
+import { formularioHorarios } from '@/utils/preferenciasNegocio';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
@@ -20,11 +21,9 @@ import type {
   EstadoOperativoManual,
 } from '@/types/negocio';
 import {
-  crearConfigHorariosDefault,
   DIAS_SEMANA_LABELS,
   DIAS_SEMANA_ORDEN,
   evaluarDisponibilidadNegocio,
-  sanitizarConfigHorarios,
   validarHorarioDia,
 } from '@/utils/horariosUtils';
 
@@ -42,18 +41,13 @@ export function HorariosDisponibilidadCard({
   onGuardado,
 }: HorariosDisponibilidadCardProps) {
   const [config, setConfig] = useState<ConfiguracionHorariosNegocio>(() => {
-    return sanitizarConfigHorarios(configInicial) ?? crearConfigHorariosDefault();
+    return formularioHorarios(configInicial);
   });
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
-    setConfig(sanitizarConfigHorarios(configInicial) ?? crearConfigHorariosDefault());
+    setConfig(formularioHorarios(configInicial));
   }, [configInicial]);
-
-  const disponibilidadPreview = useMemo(
-    () => evaluarDisponibilidadNegocio(config),
-    [config]
-  );
 
   const erroresDias = useMemo(() => {
     const errores: Partial<Record<DiaSemanaHorario, string>> = {};
@@ -67,7 +61,10 @@ export function HorariosDisponibilidadCard({
     return errores;
   }, [config.dias]);
 
-  const tieneErrores = Object.keys(erroresDias).length > 0;
+  const sinDias = !DIAS_SEMANA_ORDEN.some(dia => config.dias[dia].activo);
+  const faltaHorario = sinDias && config.estadoManual === 'automatico';
+  const tieneErrores = faltaHorario || Object.keys(erroresDias).length > 0;
+  const disponibilidadPreview = tieneErrores ? null : evaluarDisponibilidadNegocio(config);
 
   const handleCambiarEstadoManual = (estadoManual: EstadoOperativoManual) => {
     setConfig((prev) => ({
@@ -152,7 +149,8 @@ export function HorariosDisponibilidadCard({
   };
 
   const badgeStyle =
-    disponibilidadPreview.estado === 'abierto'
+    !disponibilidadPreview ? 'bg-neutral-950 text-neutral-300 border-neutral-700'
+    : disponibilidadPreview.estado === 'abierto'
       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
       : disponibilidadPreview.estado === 'pausa_cocina'
         ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
@@ -168,7 +166,7 @@ export function HorariosDisponibilidadCard({
             Horarios de Atención y Disponibilidad Operativa
           </h3>
           <p className="text-xs text-neutral-400 mt-1">
-            Controla en tiempo real cuándo el Storefront Web, Kiosco y WhatsApp Bot aceptan pedidos nuevos (zona Colombia).
+            Los cambios se aplican al guardar. Usa la hora de Colombia.
           </p>
         </div>
 
@@ -176,17 +174,19 @@ export function HorariosDisponibilidadCard({
           className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold ${badgeStyle}`}
           data-testid="preview-disponibilidad-badge"
         >
-          {disponibilidadPreview.estado === 'abierto' && <CheckCircle2 className="w-4 h-4" />}
-          {disponibilidadPreview.estado === 'pausa_cocina' && <PauseCircle className="w-4 h-4" />}
-          {disponibilidadPreview.estado === 'cerrado' && <Lock className="w-4 h-4" />}
-          <span>{disponibilidadPreview.motivo}</span>
+          {disponibilidadPreview?.estado === 'abierto' && <CheckCircle2 className="w-4 h-4" />}
+          {disponibilidadPreview?.estado === 'pausa_cocina' && <PauseCircle className="w-4 h-4" />}
+          {disponibilidadPreview?.estado === 'cerrado' && <Lock className="w-4 h-4" />}
+          <span>{disponibilidadPreview
+            ? 'Vista previa · ' + disponibilidadPreview.motivo
+            : faltaHorario ? 'Selecciona los días e indica las horas de atención.' : 'Corrige las horas antes de guardar.'}</span>
         </div>
       </div>
 
       {/* Control Rápido de Estado Operativo */}
       <div className="space-y-3">
         <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-          Modo Operativo Actual
+          Modo operativo
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button
@@ -324,6 +324,7 @@ export function HorariosDisponibilidadCard({
             type="button"
             variant="ghost"
             size="sm"
+            disabled={!config.dias.lunes.activo || Boolean(erroresDias.lunes)}
             onClick={handleCopiarLunesATodos}
             className="min-h-[44px] text-amber-400 hover:text-amber-300"
           >
@@ -335,7 +336,7 @@ export function HorariosDisponibilidadCard({
         <div className="space-y-2.5">
           {DIAS_SEMANA_ORDEN.map((dia) => {
             const h = config.dias[dia];
-            const cruzaMedianoche = h.activo && h.cierre < h.apertura;
+            const cruzaMedianoche = h.activo && !erroresDias[dia] && h.cierre < h.apertura;
             const errorDia = erroresDias[dia];
 
             return (
@@ -360,7 +361,7 @@ export function HorariosDisponibilidadCard({
                           : 'bg-neutral-900 border-neutral-700 text-neutral-400'
                       }`}
                     >
-                      {h.activo ? 'Abierto' : 'Cerrado'}
+                      {h.activo ? 'Abierto' : configInicial?.dias?.[dia]?.activo === false ? 'Cerrado' : 'Inactivo'}
                     </button>
                     <span className="text-sm font-semibold text-white">
                       {DIAS_SEMANA_LABELS[dia]}

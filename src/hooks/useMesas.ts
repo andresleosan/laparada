@@ -14,7 +14,6 @@ import {
   cobrarYFinalizarMesa,
   crearMesa,
   eliminarMesa,
-  inicializarMesasDefault,
   onCuentaMesaChange,
   onMesasChange,
   registrarPagoParcialMesa,
@@ -129,7 +128,6 @@ export interface UseMesasResult {
     updates: Partial<Pick<Mesa, 'nombre' | 'capacidad' | 'zona' | 'numero'>>
   ) => Promise<void>;
   eliminarMesaAction: (mesaId: string) => Promise<void>;
-  autoInicializarMesas: () => Promise<void>;
 }
 
 export function useMesas(negocioId: string): UseMesasResult {
@@ -507,16 +505,6 @@ export function useMesas(negocioId: string): UseMesasResult {
     [negocioId, mesaSeleccionada?.id]
   );
 
-  const autoInicializarMesas = useCallback(async (): Promise<void> => {
-    try {
-      await inicializarMesasDefault(negocioId);
-      createToast('Mesas iniciales configuradas', 'success');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al inicializar mesas';
-      createToast(msg, 'error');
-      throw err;
-    }
-  }, [negocioId]);
 
   return {
     mesas,
@@ -550,6 +538,5 @@ export function useMesas(negocioId: string): UseMesasResult {
     crearMesaAction,
     actualizarMesaAction,
     eliminarMesaAction,
-    autoInicializarMesas,
   };
 }

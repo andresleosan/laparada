@@ -1,3 +1,4 @@
+import { erroresResolucion } from './preparacionFiscal';
 import { useState } from 'react';
 import { X, Hash, FileText } from 'lucide-react';
 import type { ResolucionDian } from '@/types';
@@ -27,29 +28,12 @@ export function RenovarResolucionModal({
     e.preventDefault();
     setError(null);
 
-    if (!/^\d{1,30}$/.test(form.numeroResolucion.trim()) || form.numeroResolucion.trim() === '18764089123456') {
-      setError('Ingresa el número de resolución autorizado');
-      return;
-    }
-    if (!/^[a-zA-Z0-9]{1,15}$/.test(form.prefijo.trim())) {
-      setError('El prefijo de facturación es obligatorio (ej: POS)');
-      return;
-    }
-    if (form.rangoInicial < 1 || form.rangoFinal < form.rangoInicial) {
-      setError('El rango final no puede ser menor al inicial');
-      return;
-    }
-    if (form.consecutivoActual < form.rangoInicial || form.consecutivoActual > form.rangoFinal) {
-      setError('El consecutivo actual debe estar dentro del rango autorizado');
-      return;
-    }
-    if (!form.fechaExpedicion || !form.fechaVencimiento) {
-      setError('Las fechas de expedición y vencimiento son obligatorias');
-      return;
-    }
-
-    if (form.fechaVencimiento < form.fechaExpedicion) {
-      setError('La vigencia termina antes de la expedición.');
+    const resolucion = {
+      ...form, prefijo: form.prefijo.trim().toUpperCase(), numeroResolucion: form.numeroResolucion.trim(),
+    };
+    const errores = erroresResolucion(resolucion);
+    if (errores.length > 0) {
+      setError(errores[0]);
       return;
     }
     if (form.prefijo.trim().toUpperCase() === resolucionActual.prefijo &&
@@ -60,11 +44,7 @@ export function RenovarResolucionModal({
 
     try {
       setGuardando(true);
-      await onGuardar({
-        ...form,
-        prefijo: form.prefijo.trim().toUpperCase(),
-        numeroResolucion: form.numeroResolucion.trim(),
-      });
+      await onGuardar(resolucion);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar resolución');
@@ -113,10 +93,11 @@ export function RenovarResolucionModal({
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-300">
+            <label htmlFor="fiscal-numeroResolucion" className="mb-1 block text-xs font-medium text-neutral-300">
               Número de Formulario / Resolución DIAN *
             </label>
             <Input
+              id="fiscal-numeroResolucion"
               value={form.numeroResolucion}
               onChange={(e) => setForm({ ...form, numeroResolucion: e.target.value })}
               placeholder="Número de resolución"
@@ -126,10 +107,11 @@ export function RenovarResolucionModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-300">
+              <label htmlFor="fiscal-prefijo" className="mb-1 block text-xs font-medium text-neutral-300">
                 Prefijo Autorizado *
               </label>
               <Input
+                id="fiscal-prefijo"
                 value={form.prefijo}
                 onChange={(e) => setForm({ ...form, prefijo: e.target.value.toUpperCase() })}
                 placeholder="POS"
@@ -137,15 +119,16 @@ export function RenovarResolucionModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-300">
+              <label htmlFor="fiscal-consecutivoActual" className="mb-1 block text-xs font-medium text-neutral-300">
                 Consecutivo Actual a Emitir *
               </label>
               <Input
+                id="fiscal-consecutivoActual"
                 type="number"
                 min={form.rangoInicial}
                 max={form.rangoFinal}
                 value={form.consecutivoActual}
-                onChange={(e) => setForm({ ...form, consecutivoActual: parseInt(e.target.value, 10) || 1 })}
+                onChange={(e) => setForm({ ...form, consecutivoActual: Number(e.target.value) })}
                 required
               />
             </div>
@@ -153,26 +136,28 @@ export function RenovarResolucionModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-300">
+              <label htmlFor="fiscal-rangoInicial" className="mb-1 block text-xs font-medium text-neutral-300">
                 Rango Inicial *
               </label>
               <Input
+                id="fiscal-rangoInicial"
                 type="number"
                 min={1}
                 value={form.rangoInicial}
-                onChange={(e) => setForm({ ...form, rangoInicial: parseInt(e.target.value, 10) || 1 })}
+                onChange={(e) => setForm({ ...form, rangoInicial: Number(e.target.value) })}
                 required
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-300">
+              <label htmlFor="fiscal-rangoFinal" className="mb-1 block text-xs font-medium text-neutral-300">
                 Rango Final *
               </label>
               <Input
+                id="fiscal-rangoFinal"
                 type="number"
                 min={form.rangoInicial}
                 value={form.rangoFinal}
-                onChange={(e) => setForm({ ...form, rangoFinal: parseInt(e.target.value, 10) || 0 })}
+                onChange={(e) => setForm({ ...form, rangoFinal: Number(e.target.value) })}
                 required
               />
             </div>
@@ -180,10 +165,11 @@ export function RenovarResolucionModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-300">
+              <label htmlFor="fiscal-fechaExpedicion" className="mb-1 block text-xs font-medium text-neutral-300">
                 Fecha de Expedición *
               </label>
               <Input
+                id="fiscal-fechaExpedicion"
                 type="date"
                 value={form.fechaExpedicion}
                 onChange={(e) => setForm({ ...form, fechaExpedicion: e.target.value })}
@@ -191,10 +177,11 @@ export function RenovarResolucionModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-300">
+              <label htmlFor="fiscal-fechaVencimiento" className="mb-1 block text-xs font-medium text-neutral-300">
                 Fecha de Vencimiento *
               </label>
               <Input
+                id="fiscal-fechaVencimiento"
                 type="date"
                 value={form.fechaVencimiento}
                 onChange={(e) => setForm({ ...form, fechaVencimiento: e.target.value })}

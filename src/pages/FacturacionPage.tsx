@@ -22,8 +22,10 @@ import { ResolucionDianCard } from '@/components/facturacion/ResolucionDianCard'
 import { ConfiguracionFiscalCard } from '@/components/facturacion/ConfiguracionFiscalCard';
 import { ComprobanteZModal } from '@/components/facturacion/ComprobanteZModal';
 import { HistorialDocumentosPosTable } from '@/components/facturacion/HistorialDocumentosPosTable';
+import { PruebaImpresionTermica } from '@/components/facturacion/PruebaImpresionTermica';
 import { TicketVentaModal } from '@/components/pos/TicketVentaModal';
 import {
+  calcularAlertaResolucion,
   descargarComprobanteZCsv,
   generarComprobanteZTextoWhatsApp,
 } from '@/utils/facturacionUtils';
@@ -35,15 +37,18 @@ export function FacturacionPage() {
   const {
     configuracion,
     comprobantesZ,
-    evaluacionResolucion,
     asignarConsecutivo,
     guardarConfiguracion,
     generarCorteZ,
     guardarCorteZ,
   } = useFacturacion();
 
+  // La vigencia se evalúa por el día de Colombia, incluso después de las 19 h locales.
+  const evaluacionResolucion = calcularAlertaResolucion(
+    configuracion.resolucion, configuracion.alertas, new Date(obtenerFechaIsoColombia())
+  );
   const [pestañaActiva, setPestañaActiva] = useState<
-    'resolucion' | 'comprobante_z' | 'documentos_pos'
+    'resolucion' | 'comprobante_z' | 'documentos_pos' | 'prueba'
   >('resolucion');
 
   const [ventas, setVentas] = useState<Venta[]>([]);
@@ -65,7 +70,7 @@ export function FacturacionPage() {
     let activo = true;
     setVentas([]);
     setDiaCargado('');
-    if (!negocioId || !fechaCorteSeleccionada || pestañaActiva === 'resolucion') return;
+    if (!negocioId || !fechaCorteSeleccionada || pestañaActiva === 'resolucion' || pestañaActiva === 'prueba') return;
     getVentasDiaFiscal(negocioId, fechaCorteSeleccionada)
       .then(res => {
         if (!activo) return;
@@ -149,7 +154,7 @@ export function FacturacionPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
       {/* Encabezado */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-5">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-neutral-800 pb-5">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="font-display text-2xl font-bold text-white tracking-tight">
@@ -165,10 +170,11 @@ export function FacturacionPage() {
         </div>
 
         {/* Pestañas de navegación */}
-        <div className="flex rounded-xl bg-neutral-900 p-1 border border-neutral-800">
+        <div className="grid grid-cols-2 sm:flex rounded-xl bg-neutral-900 p-1 border border-neutral-800">
           <button
             type="button"
             onClick={() => setPestañaActiva('resolucion')}
+            aria-pressed={pestañaActiva === 'resolucion'}
             className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors min-h-[44px] ${
               pestañaActiva === 'resolucion'
                 ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
@@ -182,6 +188,7 @@ export function FacturacionPage() {
           <button
             type="button"
             onClick={() => setPestañaActiva('comprobante_z')}
+            aria-pressed={pestañaActiva === 'comprobante_z'}
             className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors min-h-[44px] ${
               pestañaActiva === 'comprobante_z'
                 ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
@@ -195,6 +202,7 @@ export function FacturacionPage() {
           <button
             type="button"
             onClick={() => setPestañaActiva('documentos_pos')}
+            aria-pressed={pestañaActiva === 'documentos_pos'}
             className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors min-h-[44px] ${
               pestañaActiva === 'documentos_pos'
                 ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
@@ -204,14 +212,29 @@ export function FacturacionPage() {
             <History className="h-4 w-4" aria-hidden="true" />
             Historial POS
           </button>
+          <button
+            type="button"
+            aria-pressed={pestañaActiva === 'prueba'}
+            onClick={() => setPestañaActiva('prueba')}
+            className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold min-h-[44px] ${
+              pestañaActiva === 'prueba'
+                ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            Prueba de impresión
+          </button>
         </div>
       </div>
 
       {/* Banner reactivo de alerta fiscal */}
-      <AlertaResolucionBanner
-        evaluacion={evaluacionResolucion}
-        onRenovarClick={() => setPestañaActiva('resolucion')}
-      />
+      {pestañaActiva === 'prueba' ? <PruebaImpresionTermica /> : (
+        <AlertaResolucionBanner
+          evaluacion={evaluacionResolucion}
+          onRenovarClick={() => setPestañaActiva('resolucion')}
+        />
+      )}
 
       {/* Vista de Resolución & Emisor */}
       {pestañaActiva === 'resolucion' && (
@@ -226,6 +249,7 @@ export function FacturacionPage() {
           />
 
           <ConfiguracionFiscalCard
+            negocioId={negocioId}
             key={configuracion.id || negocioId + '-pendiente'}
             configuracion={configuracion}
             onGuardar={guardarConfiguracion}
@@ -461,6 +485,7 @@ export function FacturacionPage() {
           <Input type="date" aria-label="Fecha del historial POS" value={fechaCorteSeleccionada}
             onChange={e => setFechaCorteSeleccionada(e.target.value)} />
           <HistorialDocumentosPosTable
+            negocioId={negocioId}
             ventas={ventasFechaCorte}
             onEmitir={async venta => {
               const datos = await asignarConsecutivo(venta.id);

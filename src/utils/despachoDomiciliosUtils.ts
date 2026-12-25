@@ -4,7 +4,6 @@ import type {
   FiltrosDespachoDomicilios,
   InfoSlaDomicilio,
   KpisDespachoDomicilios,
-  ZonaDomicilio,
 } from '@/types';
 import { toValidAdminDate } from './adminAnalytics';
 import { descargarArchivoCsv } from './contabilidadUtils';
@@ -13,87 +12,11 @@ import { normalizarTextoGeografico } from '../../firebase-functions/src/orders/t
 export { resolverTarifaPorBarrio } from '../../firebase-functions/src/orders/tarifaEnvio';
 import { formatCOP } from './formatCOP';
 
-/**
- * Zonas predeterminadas para operación gastronómica en Cúcuta y su Área Metropolitana.
- */
-export const ZONAS_DOMICILIO_CUCUTA_DEFAULT: ZonaDomicilio[] = [
-  {
-    id: 'zona-cercana',
-    nombre: 'Cercana (Centro - Caobos)',
-    barrios: ['Centro', 'Caobos', 'La Playa', 'El Contento', 'Latino', 'Blanco'],
-    tarifaEnvio: 4000,
-    tiempoEstimadoMin: 25,
-    pedidoMinimo: 15000,
-    activa: true,
-  },
-  {
-    id: 'zona-norte-oriente',
-    nombre: 'Norte y Oriente',
-    barrios: [
-      'Los Pinos',
-      'Quinta Oriental',
-      'San Luis',
-      'La Riviera',
-      'Niza',
-      'Prados del Este',
-      'Ceiba',
-      'Guaimaral',
-    ],
-    tarifaEnvio: 5000,
-    tiempoEstimadoMin: 30,
-    pedidoMinimo: 20000,
-    activa: true,
-  },
-  {
-    id: 'zona-occidente-sur',
-    nombre: 'Occidente y Sur',
-    barrios: [
-      'Atalaya',
-      'Libertad',
-      'San Martín',
-      'Belén',
-      'Aeropuerto',
-      'Salado',
-      'Trigal del Norte',
-      'San Mateo',
-    ],
-    tarifaEnvio: 6000,
-    tiempoEstimadoMin: 35,
-    pedidoMinimo: 22000,
-    activa: true,
-  },
-  {
-    id: 'zona-los-patios',
-    nombre: 'Los Patios',
-    barrios: ['Los Patios', 'Pinar del Río', 'La Sabana', 'Chaparral', 'Tierra Linda', 'Videlso'],
-    tarifaEnvio: 8000,
-    tiempoEstimadoMin: 40,
-    pedidoMinimo: 28000,
-    activa: true,
-  },
-  {
-    id: 'zona-villa-rosario',
-    nombre: 'Villa del Rosario / La Parada',
-    barrios: ['La Parada', 'Villa del Rosario', 'Lomitas', 'Gramalote', 'Montevideo', 'Boconó'],
-    tarifaEnvio: 8000,
-    tiempoEstimadoMin: 40,
-    pedidoMinimo: 25000,
-    activa: true,
-  },
-];
-
+/** Sin documento, el id vacío indica que todavía no hay tarifas ni promesa de entrega. */
 export function getConfiguracionZonasDefault(negocioId: string): ConfiguracionZonasDomicilio {
   return {
-    id: negocioId,
-    negocioId,
-    habilitarTarifaAutomatica: true,
-    tarifaPorDefecto: 5000,
-    tiempoEstimadoPorDefectoMin: 30,
-    envioGratisDesdeMonto: 0,
-    zonas: ZONAS_DOMICILIO_CUCUTA_DEFAULT.map((zona) => ({
-      ...zona,
-      barrios: [...zona.barrios],
-    })),
+    id: '', negocioId, habilitarTarifaAutomatica: false, tarifaPorDefecto: 0,
+    tiempoEstimadoPorDefectoMin: 0, envioGratisDesdeMonto: 0, zonas: [],
   };
 }
 

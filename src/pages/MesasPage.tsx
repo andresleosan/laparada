@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Award,
   CalendarDays,
@@ -14,7 +14,6 @@ import {
   Sparkles,
   Ticket,
   Utensils,
-  Wand2,
 } from 'lucide-react';
 import { useNegocio } from '@/context/NegocioContext';
 import { useProductos } from '@/hooks/useProductos';
@@ -82,7 +81,6 @@ export function MesasPage() {
     transferirMesaAction,
     unirMesasAction,
     crearMesaAction,
-    autoInicializarMesas,
   } = useMesas(negocioActual.id);
   const { meserosOpciones, reasignarMesa } = useMeseros();
   const { turnosActivos, sentarEnMesa } = useListaEspera(negocioActual.id, mesas);
@@ -96,10 +94,10 @@ export function MesasPage() {
     reserva: ReservaNegocio;
     mesa: Mesa;
   } | null>(null);
-  const [modalNuevaMesaOpen, setModalNuevaMesaOpen] = useState(false);
+  const [busquedaInicial] = useSearchParams();
+  const [modalNuevaMesaOpen, setModalNuevaMesaOpen] = useState(() => busquedaInicial.get('nueva') === '1');
   const [ticketComprobante, setTicketComprobante] = useState<TicketVentaData | null>(null);
   const [modalTicketOpen, setModalTicketOpen] = useState(false);
-  const [inicializandoDefaults, setInicializandoDefaults] = useState(false);
 
   const siguienteNumeroMesa = useMemo(() => {
     if (mesas.length === 0) return 1;
@@ -239,15 +237,6 @@ export function MesasPage() {
     );
   };
 
-  const handleAutoInicializar = async () => {
-    if (inicializandoDefaults) return;
-    setInicializandoDefaults(true);
-    try {
-      await autoInicializarMesas();
-    } finally {
-      setInicializandoDefaults(false);
-    }
-  };
 
   return (
     <div className="min-h-screen bg-base-dark p-4 sm:p-6 lg:p-8 space-y-6">
@@ -268,17 +257,6 @@ export function MesasPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {mesas.length === 0 && !loading && (
-            <button
-              type="button"
-              onClick={handleAutoInicializar}
-              disabled={inicializandoDefaults}
-              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-neutral-900 border border-amber-500/30 px-4 py-2.5 text-xs font-bold text-amber-300 hover:bg-neutral-800 transition-all disabled:opacity-50"
-            >
-              <Wand2 className="h-4 w-4 text-amber-400" />
-              {inicializandoDefaults ? 'Creando...' : 'Auto-crear 6 Mesas'}
-            </button>
-          )}
 
           <Link
             to="/reservas"
@@ -548,7 +526,7 @@ export function MesasPage() {
           </h3>
           <p className="text-xs text-neutral-400 max-w-md mx-auto mb-5">
             {mesas.length === 0
-              ? 'Puedes crear las mesas de tu restaurante una por una o generar 6 mesas estándar automáticamente.'
+              ? 'Registra solo las mesas físicas. Indica su número y capacidad, guarda y comprueba el QR desde un celular antes de imprimirlo.'
               : 'Intenta cambiar el estado, la zona o limpiar el término de búsqueda.'}
           </p>
 
@@ -556,19 +534,10 @@ export function MesasPage() {
             <div className="flex items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={handleAutoInicializar}
-                disabled={inicializandoDefaults}
-                className="flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-5 py-2.5 text-xs font-black text-neutral-950 shadow-lg hover:brightness-110 active:scale-95 transition-all"
-              >
-                <Wand2 className="h-4 w-4" />
-                Configurar 6 Mesas Iniciales
-              </button>
-              <button
-                type="button"
                 onClick={() => setModalNuevaMesaOpen(true)}
                 className="min-h-[44px] rounded-xl bg-neutral-800 px-4 py-2.5 text-xs font-bold text-white border border-neutral-700 hover:bg-neutral-700 transition-colors"
               >
-                Crear Mesa Manual
+                Registrar la primera mesa
               </button>
             </div>
           ) : (
@@ -629,13 +598,16 @@ export function MesasPage() {
 
       {/* Modal de Nueva Mesa */}
       <NuevaMesaModal
-        isOpen={modalNuevaMesaOpen}
+        key={negocioActual.id}
+        isOpen={modalNuevaMesaOpen && !loading && !error}
+        numerosExistentes={mesas.map(m => m.numero)}
         zonasExistentes={zonasDisponibles}
         siguienteNumero={siguienteNumeroMesa}
         onClose={() => setModalNuevaMesaOpen(false)}
         onSubmit={async (data) => {
-          await crearMesaAction(data);
+          const id = await crearMesaAction(data);
           setModalNuevaMesaOpen(false);
+          setMesaParaQr({ ...data, id, negocioId: negocioActual.id, estado: 'libre' });
         }}
       />
 
@@ -651,7 +623,8 @@ export function MesasPage() {
       {/* Modal de Código QR de Mesa */}
       <MesaQrModal
         isOpen={Boolean(mesaParaQr)}
-        mesa={mesaParaQr}
+        mesa={mesaParaQr?.negocioId === negocioActual.id ? mesaParaQr : null}
+        numeroDuplicado={mesas.filter(m => m.numero === mesaParaQr?.numero).length > 1}
         negocioNombre={negocioActual.nombre}
         negocioSlug={negocioActual.slug}
         onClose={() => setMesaParaQr(null)}

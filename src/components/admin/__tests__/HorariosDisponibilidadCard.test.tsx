@@ -41,3 +41,12 @@ describe('HorariosDisponibilidadCard', () => {
     expect(html).toContain('aria-pressed="true"');
   });
 });
+
+it('no presenta horas inventadas ni permite guardar en automático si falta toda la semana', () => {
+  const html = renderToStaticMarkup(<HorariosDisponibilidadCard negocioId="prueba" />);
+  expect(html).toContain('Selecciona los días');
+  expect(html).not.toContain('16:00');
+  expect(html).not.toContain('23:30');
+  expect(html).not.toContain('type="time"');
+  expect(html).toMatch(/<button[^>]*disabled[^>]*>Guardar Horarios y Disponibilidad/);
+});

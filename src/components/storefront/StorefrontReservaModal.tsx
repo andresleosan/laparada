@@ -20,7 +20,6 @@ import type { MetodoPago } from '@/types';
 import type { Mesa } from '@/types/mesa';
 import type { OcasionReserva, ReservaNegocio } from '@/types/reserva';
 import { formatCOP } from '@/utils/formatCOP';
-import { mesasDefaultIniciales } from '@/utils/mesasUtils';
 import {
   construirMensajeConfirmacionReservaWhatsApp,
   evaluarDisponibilidadMesasParaReserva,
@@ -56,12 +55,6 @@ function getDefaultReservaDateTime(): string {
   return `${year}-${month}-${day}T19:30`;
 }
 
-function construirMesasFallback(negocioId: string): Mesa[] {
-  return mesasDefaultIniciales(negocioId).map((m, idx) => ({
-    ...m,
-    id: `mesa-${negocioId}-${m.numero || idx + 1}`,
-  }));
-}
 
 export function StorefrontReservaModal({
   isOpen,
@@ -77,7 +70,8 @@ export function StorefrontReservaModal({
   const [mesas, setMesas] = useState<Mesa[]>(() =>
     mesasIniciales && mesasIniciales.length > 0 ? mesasIniciales : []
   );
-  const [cargandoMesas, setCargandoMesas] = useState(false);
+  const [cargandoMesas, setCargandoMesas] = useState(!mesasIniciales);
+  const [errorMesas, setErrorMesas] = useState(false);
 
   const [clienteNombre, setClienteNombre] = useState('');
   const [clienteTelefono, setClienteTelefono] = useState('');
@@ -108,23 +102,25 @@ export function StorefrontReservaModal({
     setAnticipoReferencia('');
     setNotas('');
 
-    if (mesasIniciales && mesasIniciales.length > 0) {
+    setErrorMesas(false);
+    if (mesasIniciales) {
       setMesas(mesasIniciales);
       setCargandoMesas(false);
       return;
     }
 
     let cancelado = false;
+    setMesas([]);
     setCargandoMesas(true);
 
     getMesas(negocioId)
       .then((res) => {
         if (cancelado) return;
-        setMesas(res.length > 0 ? res : construirMesasFallback(negocioId));
+        setMesas(res.filter(m => m.negocioId === negocioId));
       })
       .catch(() => {
         if (!cancelado) {
-          setMesas(construirMesasFallback(negocioId));
+          setErrorMesas(true);
         }
       })
       .finally(() => {
@@ -504,6 +500,12 @@ export function StorefrontReservaModal({
               {cargandoMesas ? (
                 <p className="py-4 text-center text-xs text-neutral-400">
                   Cargando mapa de mesas disponibles...
+                </p>
+              ) : errorMesas ? (
+                <p role="alert" className="text-sm text-amber-300">No pudimos consultar las mesas. Reabre el formulario para intentarlo de nuevo.</p>
+              ) : !mesas.length ? (
+                <p role="status" data-testid="storefront-sin-mesas" className="text-sm text-neutral-300">
+                  No hay mesas registradas. Puedes preparar una solicitud sin asignar mesa.
                 </p>
               ) : (
                 <div

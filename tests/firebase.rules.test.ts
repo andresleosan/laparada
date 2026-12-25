@@ -84,6 +84,39 @@ async function seedTenant(
   });
 }
 
+describe.runIf(EMULATORS_AVAILABLE)('Apertura de sede y perfiles antiguos', () => {
+  it('permite comprobar una mesa inexistente solo al miembro del negocio correspondiente', async () => {
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com');
+    const admin = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
+    const cliente = testEnv.unauthenticatedContext().firestore();
+    const propia = 'mesas/mesa_tenantA_1';
+    expect((await assertSucceeds(getDoc(doc(admin, propia)))).exists()).toBe(false);
+    await assertFails(getDoc(doc(admin, 'mesas/mesa_tenantB_1')));
+    await assertFails(getDoc(doc(admin, 'mesas/otra_tenantA_1')));
+    await assertFails(getDoc(doc(cliente, propia)));
+    await assertSucceeds(setDoc(doc(admin, propia), { negocioId: 'tenantA', numero: 1, estado: 'libre' }));
+    await assertSucceeds(getDoc(doc(cliente, propia)));
+  });
+
+  it('la colección users no concede acceso ni admite lectura, edición o borrado desde la app', async () => {
+    const ruta = 'users/antiguo';
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), ruta), { uid: 'antiguo', active: true, roleIds: ['admin'] });
+    });
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com');
+    const antiguo = testEnv.authenticatedContext('antiguo', { email: 'antiguo@example.com' }).firestore();
+    await assertFails(getDoc(doc(antiguo, 'mesas/mesa_tenantA_1')));
+    for (const db of [antiguo, testEnv.unauthenticatedContext().firestore(),
+      testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore(),
+      testEnv.authenticatedContext('super', { email: SUPER_ADMIN_EMAIL, email_verified: true }).firestore()]) {
+      await assertFails(getDoc(doc(db, ruta)));
+      await assertFails(getDocs(collection(db, 'users')));
+      await assertFails(updateDoc(doc(db, ruta), { negocioId: 'tenantA' }));
+      await assertFails(deleteDoc(doc(db, ruta)));
+    }
+  });
+});
+
 function buildValidSale(negocioId: string) {
   return {
     negocioId,

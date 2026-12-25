@@ -24,6 +24,7 @@ import {
   LifeBuoy,
   MessagesSquare,
   LineChart,
+  Landmark,
   LayoutDashboard,
   PackageSearch,
   Percent,
@@ -421,6 +422,15 @@ const navigationGroups: AdminNavigationGroup[] = [
         section: 'Análisis',
         icon: Fingerprint,
         aliases: ['/seguridad', '/bitacora'],
+        access: 'admin',
+      },
+      {
+        path: '/transferencias',
+        title: 'Conciliación bancaria',
+        shortTitle: 'Transferencias',
+        description: 'Cuentas receptoras, comprobantes por turno y diferencias de abonos.',
+        section: 'Análisis',
+        icon: Landmark,
         access: 'admin',
       },
       {

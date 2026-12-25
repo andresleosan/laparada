@@ -13,9 +13,11 @@ import {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { getBytes, ref, uploadBytes } from 'firebase/storage';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -102,6 +104,160 @@ function buildValidSale(negocioId: string) {
     fecha: new Date(0),
   };
 }
+
+describe.runIf(EMULATORS_AVAILABLE)('Conciliación bancaria y configuración inicial del bot', () => {
+  const negocioId = 'tenantA';
+  const cuentaId = 'Nequi_3100000000';
+  const base = 'negocios/tenantA';
+  const cuenta = `${base}/cuentas_transferencia/${cuentaId}`;
+  const revisiones = `${base}/conciliaciones_transferencias`;
+  const revision = `${revisiones}/ventas_pos1`;
+  const reserva = (ref: string) => `${base}/referencias_bancarias/${cuentaId}_${ref}`;
+  const usuario = (uid: string) =>
+    testEnv.authenticatedContext(uid, { email: `${uid}@example.com` }).firestore();
+  const datosCuenta = (uid: string) => ({
+    negocioId, uid, entidad: 'Nequi', destino: '3100000000', alias: 'Principal',
+    activa: true, revisadoEn: serverTimestamp(),
+  });
+  const primera = {
+    negocioId, fuente: 'ventas', fuenteId: 'pos1', fecha: new Date(0),
+    esperado: 700, recibido: 700, cuentaId, referencia: 'AB123', nota: '', version: 1, uid: 'admin-a',
+  };
+
+  // Reproduce las escrituras atómicas del servicio. Omitir una pieza permite
+  // comprobar que las reglas protegen el contrato incluso sin la interfaz.
+  function registrar(
+    db: ReturnType<typeof usuario>,
+    cambios: Partial<typeof primera> = {},
+    opciones: { sinHistorial?: boolean; sinReserva?: boolean; liberar?: string } = {}
+  ) {
+    const datos = { ...primera, ...cambios, revisadoEn: serverTimestamp() };
+    const cobroId = `${datos.fuente}_${datos.fuenteId}`;
+    const ref = doc(db, revisiones, cobroId);
+    const lote = writeBatch(db);
+    lote.set(ref, datos);
+    if (!opciones.sinHistorial) lote.set(doc(ref, 'historial', String(datos.version)), datos);
+    if (!opciones.sinReserva) lote.set(doc(db, reserva(datos.referencia)), { negocioId, cobroId });
+    if (opciones.liberar) lote.delete(doc(db, reserva(opciones.liberar)));
+    return lote.commit();
+  }
+
+  beforeEach(async () => {
+    await seedTenant(negocioId, 'admin-a', 'admin-a@example.com');
+    await seedTenant(negocioId, 'cajero-a', 'cajero-a@example.com', 'activo', 'cajero');
+    await seedTenant('tenantB', 'admin-b', 'admin-b@example.com');
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      const venta = { ...buildValidSale(negocioId), metodoPago: 'transferencia', montoBonoRedimido: 300 };
+      await setDoc(doc(db, 'ventas/pos1'), venta);
+      await setDoc(doc(db, 'ventas/ajena'), { ...venta, negocioId: 'tenantB' });
+      await setDoc(doc(db, 'ventas/efectivo'), { ...venta, metodoPago: 'efectivo' });
+      await setDoc(doc(db, 'ventas/anulada'), { ...venta, estado: 'anulada' });
+      await setDoc(doc(db, 'movimientos_cartera/abono1'), {
+        negocioId, tipo: 'abono', metodoPago: 'transferencia', monto: 700, fecha: primera.fecha,
+      });
+    });
+  });
+
+  it('distingue un mes sin metas de un acceso a otro negocio', async () => {
+    const ruta = 'metas_presupuestos/tenantA_2026-12';
+    const propia = await assertSucceeds(getDoc(doc(usuario('cajero-a'), ruta)));
+    expect(propia.exists()).toBe(false);
+    await assertFails(getDoc(doc(usuario('admin-b'), ruta)));
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), ruta)));
+    await assertFails(getDoc(doc(usuario('admin-a'), 'metas_presupuestos/tenantA_2026-13')));
+  });
+
+  it('permite consultar la configuración ausente únicamente al administrador del negocio', async () => {
+    const ruta = 'configuracion/tenantA';
+    const propia = await assertSucceeds(getDoc(doc(usuario('admin-a'), ruta)));
+    expect(propia.exists()).toBe(false);
+    await assertFails(getDoc(doc(usuario('cajero-a'), ruta)));
+    await assertFails(getDoc(doc(usuario('admin-b'), ruta)));
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), ruta)));
+  });
+
+  it('restringe cuentas, cobros, referencias e historial al administrador propio', async () => {
+    const admin = usuario('admin-a');
+    await assertSucceeds(setDoc(doc(admin, cuenta), datosCuenta('admin-a')));
+    await assertSucceeds(getDocs(collection(admin, base, 'cuentas_transferencia')));
+    await assertSucceeds(getDoc(doc(admin, reserva('AB123'))));
+    for (const uid of ['admin-b', 'cajero-a', '']) {
+      const db = uid ? usuario(uid) : testEnv.unauthenticatedContext().firestore();
+      await assertFails(getDoc(doc(db, cuenta)));
+      await assertFails(setDoc(doc(db, cuenta), datosCuenta(uid)));
+      await assertFails(registrar(db, { uid }));
+    }
+    await assertSucceeds(registrar(admin));
+    for (const db of [usuario('admin-b'), usuario('cajero-a'), testEnv.unauthenticatedContext().firestore()]) {
+      await assertFails(getDoc(doc(db, revision)));
+      await assertFails(getDoc(doc(db, revision, 'historial', '1')));
+      await assertFails(getDoc(doc(db, reserva('AB123'))));
+    }
+  });
+
+  it('valida titular, identidad de la cuenta y estado activo al conciliar', async () => {
+    const db = usuario('admin-a');
+    const ref = doc(db, cuenta);
+    await assertFails(setDoc(ref, datosCuenta('admin-b')));
+    await assertFails(setDoc(ref, { ...datosCuenta('admin-a'), negocioId: 'tenantB' }));
+    await assertFails(setDoc(ref, { ...datosCuenta('admin-a'), destino: '3100000001' }));
+    await assertSucceeds(setDoc(ref, datosCuenta('admin-a')));
+    await assertSucceeds(updateDoc(ref, { activa: false, revisadoEn: serverTimestamp() }));
+    await assertFails(registrar(db));
+    await assertFails(deleteDoc(ref));
+    await assertSucceeds(updateDoc(ref, { activa: true, revisadoEn: serverTimestamp() }));
+    await assertSucceeds(registrar(db));
+  });
+
+  it('exige un origen válido y el saldo real después de aplicar el bono', async () => {
+    const db = usuario('admin-a');
+    await assertSucceeds(setDoc(doc(db, cuenta), datosCuenta('admin-a')));
+    for (const fuenteId of ['inexistente', 'ajena', 'anulada', 'efectivo']) {
+      await assertFails(registrar(db, { fuenteId }));
+    }
+    await assertFails(registrar(db, { fecha: new Date(1000) }));
+    await assertFails(registrar(db, { esperado: 1000, recibido: 1000 }));
+    await assertFails(registrar(db, { recibido: -1, nota: 'Diferencia' }));
+    await assertFails(registrar(db, { recibido: 699.5, nota: 'Diferencia' }));
+    await assertFails(registrar(db, { recibido: 600 }));
+    await assertSucceeds(registrar(db, { recibido: 600, nota: 'Faltan 100 pesos' }));
+  });
+
+  it('exige revisión, reserva exclusiva e historial idéntico en el mismo lote', async () => {
+    const db = usuario('admin-a');
+    await assertSucceeds(setDoc(doc(db, cuenta), datosCuenta('admin-a')));
+    await assertFails(registrar(db, {}, { sinHistorial: true }));
+    await assertFails(registrar(db, {}, { sinReserva: true }));
+    await assertFails(setDoc(doc(db, reserva('AB123')), { negocioId, cobroId: 'ventas_pos1' }));
+    expect((await getDoc(doc(db, revision))).exists()).toBe(false);
+    await assertSucceeds(registrar(db));
+    const abono = { fuente: 'movimientos_cartera', fuenteId: 'abono1' };
+    await assertFails(registrar(db, abono));
+    await assertFails(registrar(db, abono, { sinReserva: true }));
+    await assertSucceeds(registrar(db, { ...abono, referencia: 'AB124' }));
+    await assertFails(deleteDoc(doc(db, reserva('AB123'))));
+    await assertFails(updateDoc(doc(db, revision, 'historial', '1'), { recibido: 1 }));
+    await assertFails(deleteDoc(doc(db, revision)));
+  });
+
+  it('conserva versiones y libera la referencia previa al corregirla', async () => {
+    const db = usuario('admin-a');
+    await assertSucceeds(setDoc(doc(db, cuenta), datosCuenta('admin-a')));
+    await assertSucceeds(registrar(db));
+    const mismaReserva = { sinReserva: true };
+    await assertFails(registrar(db, { version: 2 }, mismaReserva));
+    await assertFails(registrar(db, { version: 3, nota: 'Salto de versión' }, mismaReserva));
+    await assertSucceeds(registrar(db, { version: 2, recibido: 0, nota: 'Sin acreditar' }, mismaReserva));
+    const correccion = { version: 3, referencia: 'CD456', nota: 'Referencia corregida' };
+    await assertFails(registrar(db, correccion));
+    await assertSucceeds(registrar(db, correccion, { liberar: 'AB123' }));
+    expect((await getDoc(doc(db, reserva('AB123')))).exists()).toBe(false);
+    expect((await getDoc(doc(db, reserva('CD456')))).data()?.cobroId).toBe('ventas_pos1');
+    expect((await getDoc(doc(db, revision, 'historial', '2'))).data()?.recibido).toBe(0);
+    expect((await getDocs(collection(db, revision, 'historial'))).size).toBe(3);
+  });
+});
 
 describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant del menú', () => {
   it('mantiene público el menú', async () => {

@@ -37,6 +37,7 @@ describe('adminNavigation', () => {
       .flatMap((group) => group.items.map((item) => item.path));
 
     expect(paths.includes('/super-admin/negocios')).toBe(access.canManageSaaS);
+    expect(paths.includes('/transferencias')).toBe(access.canConfigure);
     expect(paths.includes('/admin-settings')).toBe(access.canConfigure);
   });
 

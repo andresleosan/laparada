@@ -150,7 +150,6 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
 
   test('6. Verificación en Vivo de Cloud Functions: whatsappWebhook en Google Cloud', async ({ request }) => {
     const webhookUrl = 'https://whatsappwebhook-szhnvukupq-uc.a.run.app';
-    const verifyToken = 'laparada_webhook_verify_sec_9f8b2c4e1a0d7f3e8b5c';
 
     // 6.1 Desafío GET con token inválido debe retornar 403 Forbidden
     const invalidChallengeResponse = await request.get(webhookUrl, {
@@ -162,19 +161,8 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     });
     expect(invalidChallengeResponse.status()).toBe(403);
 
-    // 6.2 Desafío GET con token configurado en Secret Manager debe retornar 200 y el challenge
-    const validChallengeResponse = await request.get(webhookUrl, {
-      params: {
-        'hub.mode': 'subscribe',
-        'hub.verify_token': verifyToken,
-        'hub.challenge': '9988776655',
-      },
-    });
-    expect(validChallengeResponse.status()).toBe(200);
-    const body = await validChallengeResponse.text();
-    expect(body).toBe('9988776655');
-
-    // 6.3 POST sin firma criptográfica HMAC SHA-256 debe ser rechazado
+    // El desafío positivo se verifica en scripts/verify-whatsapp.mjs sin trazas de Playwright.
+    // 6.2 POST sin firma criptográfica HMAC SHA-256 debe ser rechazado
     const unauthorizedPost = await request.post(webhookUrl, {
       data: { object: 'whatsapp_business_account' },
     });
@@ -2797,4 +2785,32 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     expect(fbRes.status()).toBe(200);
     expect(await fbRes.text()).toContain('id="root"');
   });
+});
+
+test('69. Transferencias exige sesión en los dos sitios publicados', async ({ page }) => {
+  for (const sitio of ['https://laparada.pages.dev', 'https://laparada-26.web.app']) {
+    await page.goto(sitio + '/transferencias');
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByRole('heading', { name: /Panel de Operaciones/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Exportar CSV' })).toHaveCount(0);
+  }
+});
+
+test('70. Cloudflare y Firebase sirven la misma compilación con conciliación bancaria', async ({ request }) => {
+  const entradas = [];
+  for (const sitio of ['https://laparada.pages.dev', 'https://laparada-26.web.app']) {
+    const respuesta = await request.get(sitio + '/transferencias');
+    expect(respuesta.status()).toBe(200);
+    const html = await respuesta.text();
+    const ruta = html.match(/src="(\/assets\/index-[\w-]+\.js)"/)?.[1];
+    expect(ruta).toBeTruthy();
+    entradas.push(ruta);
+    const entrada = await request.get(sitio + ruta);
+    expect(entrada.status()).toBe(200);
+    const admin = (await entrada.text()).match(/ProtectedApp-[\w-]+\.js/)?.[0];
+    expect(admin).toBeTruthy();
+    const codigo = await request.get(sitio + '/assets/' + admin);
+    expect(await codigo.text()).toContain('TransferenciasPage-');
+  }
+  expect(entradas[0]).toBe(entradas[1]);
 });

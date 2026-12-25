@@ -14,6 +14,10 @@
         "node_modules",
         ".git",
         "firebase-debug.log*",
+        ".env",
+        ".env.*",
+        ".secret.*",
+        "test",
         "**/node_modules/**"
       ]
     }

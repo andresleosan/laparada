@@ -36,6 +36,7 @@ const MeserosPage = lazy(() => import('@/pages/MeserosPage').then((module) => ({
 const PromocionesPage = lazy(() => import('@/pages/PromocionesPage').then((module) => ({ default: module.PromocionesPage })));
 const NotificacionesPage = lazy(() => import('@/pages/NotificacionesPage').then((module) => ({ default: module.NotificacionesPage })));
 const FacturacionPage = lazy(() => import('@/pages/FacturacionPage').then((module) => ({ default: module.FacturacionPage })));
+const TransferenciasPage = lazy(() => import('@/pages/TransferenciasPage').then(module => ({ default: module.TransferenciasPage })));
 const ContabilidadPage = lazy(() => import('@/pages/ContabilidadPage').then((module) => ({ default: module.ContabilidadPage })));
 const SatisfaccionPage = lazy(() => import('@/pages/SatisfaccionPage').then((module) => ({ default: module.SatisfaccionPage })));
 const TandasPage = lazy(() => import('@/pages/TandasPage').then((module) => ({ default: module.TandasPage })));
@@ -214,6 +215,7 @@ function ProtectedLayout() {
             <Route path="/facturacion" element={isAdmin ? <FacturacionPage /> : <Navigate to="/admin" replace />} />
             <Route path="/resolucion-dian" element={isAdmin ? <FacturacionPage /> : <Navigate to="/admin" replace />} />
             <Route path="/comprobante-z" element={isAdmin ? <FacturacionPage /> : <Navigate to="/admin" replace />} />
+            <Route path="/transferencias" element={isAdmin ? <TransferenciasPage /> : <Navigate to="/admin" replace />} />
             <Route path="/contabilidad" element={isAdmin ? <ContabilidadPage /> : <Navigate to="/admin" replace />} />
             <Route path="/libro-fiscal" element={isAdmin ? <ContabilidadPage /> : <Navigate to="/admin" replace />} />
             <Route path="/conciliacion" element={isAdmin ? <ContabilidadPage /> : <Navigate to="/admin" replace />} />

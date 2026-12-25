@@ -67,14 +67,15 @@ vi.mock('@/hooks/useTiqueteras', async () => {
     construirFilasTiqueteras,
     construirListaDiariaCocina,
   } = await import('@/utils/tiqueterasUtils');
-  const filas = construirFilasTiqueteras([tiqDemo], [movDemo]);
+  const ahora = new Date('2026-12-01T17:00:00Z');
+  const filas = construirFilasTiqueteras([tiqDemo], [movDemo], ahora);
   return {
     useTiqueteras: () => ({
       tiqueteras: [tiqDemo],
       movimientos: [movDemo],
       filas,
-      metricas: calcularMetricasTiqueteras(filas, [movDemo]),
-      listaDiariaCocina: construirListaDiariaCocina(filas, [movDemo]),
+      metricas: calcularMetricasTiqueteras(filas, [movDemo], ahora),
+      listaDiariaCocina: construirListaDiariaCocina(filas, [movDemo], ahora),
       tiqueterasActivas: [tiqDemo],
       tiqueteraPorCodigo: new Map([[tiqDemo.codigo, tiqDemo]]),
       buscarTiqueterasDeCliente: () => [tiqDemo],

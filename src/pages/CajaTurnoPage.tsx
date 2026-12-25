@@ -60,7 +60,7 @@ type TabCaja = 'movimientos' | 'cortes_x' | 'domiciliarios';
 type FiltroTipoMov = TipoMovimientoCaja | 'todos';
 
 export function CajaTurnoPage() {
-  const { negocioActual, usuarioNegocio } = useNegocio();
+  const { negocioActual, usuarioNegocio, esSuperAdmin } = useNegocio();
   const {
     cajaActual,
     loading: loadingCaja,
@@ -301,6 +301,11 @@ export function CajaTurnoPage() {
               <span>Corte X (Relevo)</span>
             </Button>
 
+            {(esSuperAdmin || usuarioNegocio?.rol === 'admin') && (
+              <Link to="/transferencias" className="inline-flex min-h-11 items-center rounded-lg border border-gold-400/40 px-3 text-sm font-semibold text-gold-400 hover:bg-gold-400/10">
+                Verificar transferencias
+              </Link>
+            )}
             <Link
               to="/gastos"
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-neutral-700 bg-neutral-900 px-3 text-xs font-semibold text-neutral-200 transition-colors hover:border-amber-400/50 hover:text-amber-300"

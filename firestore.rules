@@ -70,11 +70,6 @@ service cloud.firestore {
         && isTenantMember(resource.data.negocioId);
     }
 
-    function canDeleteTenantDocument() {
-      return hasTenant(resource.data)
-        && isTenantMember(resource.data.negocioId);
-    }
-
     function canAdminCreateTenantDocument() {
       return hasTenant(request.resource.data)
         && isTenantAdmin(request.resource.data.negocioId);
@@ -752,7 +747,108 @@ service cloud.firestore {
       allow delete: if canAdminDeleteTenantDocument();
     }
 
+    // Conciliación offline. La ruta delimita el negocio incluso al leer una
+    // reserva inexistente. Ningún dato bancario se guarda en el perfil público.
+    match /negocios/{negocioId} {
+      function administradorBanco() {
+        return isValidTenantId(negocioId) && isTenantAdmin(negocioId);
+      }
+
+      function firmaValida(d) {
+        return d.negocioId == negocioId && d.uid == request.auth.uid
+          && d.revisadoEn == request.time;
+      }
+
+      match /cuentas_transferencia/{cuentaId} {
+        function cuentaValida(d) {
+          return firmaValida(d)
+            && d.keys().hasOnly(['negocioId','entidad','destino','alias','activa','uid','revisadoEn'])
+            && d.alias is string && d.alias.size() > 0 && d.alias.size() <= 50
+            && d.activa is bool && d.destino is string
+            && cuentaId == d.entidad + '_' + d.destino
+            && ((d.entidad in ['Nequi','Daviplata'] && d.destino.matches('3[0-9]{9}'))
+              || (d.entidad == 'Bancolombia' && d.destino.matches('[0-9]{6,20}'))
+              || (d.entidad == 'Bre-B' && d.destino.matches('[a-z0-9+@._-]{3,100}')));
+        }
+        allow read: if administradorBanco();
+        allow create: if administradorBanco() && cuentaValida(request.resource.data)
+          && request.resource.data.activa == true;
+        allow update: if administradorBanco() && cuentaValida(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activa','uid','revisadoEn']);
+      }
+
+      function claveBanco(d) {
+        return d.cuentaId + '_' + d.referencia;
+      }
+
+      function rutaRevision(id) {
+        return /databases/$(database)/documents/negocios/$(negocioId)/conciliaciones_transferencias/$(id);
+      }
+
+      function rutaReserva(clave) {
+        return /databases/$(database)/documents/negocios/$(negocioId)/referencias_bancarias/$(clave);
+      }
+
+      match /referencias_bancarias/{clave} {
+        allow get: if administradorBanco();
+        allow create: if administradorBanco()
+          && request.resource.data.keys().hasOnly(['negocioId','cobroId'])
+          && request.resource.data.negocioId == negocioId
+          && request.resource.data.cobroId.matches('[^/]{1,512}')
+          && claveBanco(getAfter(rutaRevision(request.resource.data.cobroId)).data) == clave;
+        allow delete: if administradorBanco()
+          && claveBanco(getAfter(rutaRevision(resource.data.cobroId)).data) != clave;
+      }
+
+      match /conciliaciones_transferencias/{cobroId} {
+        function cobroValido(d) {
+          let original = get(/databases/$(database)/documents/$(d.fuente)/$(d.fuenteId)).data;
+          return original.negocioId == negocioId && original.metodoPago == 'transferencia'
+            && original.fecha == d.fecha && d.fecha is timestamp
+            && (d.fuente == 'ventas'
+              ? original.get('estado', '') != 'anulada'
+                && original.get('montoBonoRedimido', 0) >= 0
+                && original.get('anticipoAplicado', 0) >= 0
+                && original.total - original.get('montoBonoRedimido', 0) - original.get('anticipoAplicado', 0) == d.esperado
+                && original.get('montoExcedentePagado', d.esperado) == d.esperado
+              : original.tipo == 'abono' && original.monto == d.esperado);
+        }
+
+        function revisionValida(d) {
+          return firmaValida(d)
+            && d.keys().hasOnly(['negocioId','fuente','fuenteId','fecha','esperado','cuentaId','referencia',
+              'recibido','nota','version','uid','revisadoEn'])
+            && d.fuente in ['ventas','movimientos_cartera'] && d.fuenteId.matches('[^/]{1,480}')
+            && cobroId == d.fuente + '_' + d.fuenteId
+            && d.version is int && d.esperado is int && d.esperado > 0
+            && d.recibido is int && d.recibido >= 0 && d.recibido <= 999999999999
+            && d.nota is string && d.nota.size() <= 300
+            && ((d.recibido == d.esperado && d.version == 1) || d.nota.size() > 0)
+            && d.referencia.matches('[A-Z0-9]{1,64}')
+            && d.cuentaId.matches('[^/]{1,128}')
+            && getAfter(/databases/$(database)/documents/negocios/$(negocioId)/cuentas_transferencia/$(d.cuentaId)).data.activa == true
+            && cobroValido(d)
+            && getAfter(rutaReserva(claveBanco(d))).data.cobroId == cobroId
+            && getAfter(/databases/$(database)/documents/negocios/$(negocioId)/conciliaciones_transferencias/$(cobroId)/historial/$(string(d.version))).data == d;
+        }
+
+        allow read: if administradorBanco();
+        allow create: if administradorBanco() && request.resource.data.version == 1 && revisionValida(request.resource.data);
+        allow update: if administradorBanco() && request.resource.data.version == resource.data.version + 1
+          && (claveBanco(resource.data) == claveBanco(request.resource.data)
+            || !existsAfter(rutaReserva(claveBanco(resource.data))))
+          && revisionValida(request.resource.data);
+        match /historial/{version} {
+          allow read: if administradorBanco();
+          allow create: if administradorBanco() && version == string(request.resource.data.version)
+            && getAfter(rutaRevision(cobroId)).data == request.resource.data;
+        }
+      }
+    }
+
     match /configuracion/{docId} {
+      // El administrador debe poder inicializar la configuración de su negocio.
+      allow get: if resource == null && isTenantAdmin(docId);
       allow read: if canReadTenantDocument();
       allow create: if request.resource.data.negocioId == docId
         && canAdminCreateTenantDocument();
@@ -916,6 +1012,13 @@ service cloud.firestore {
 
     // Centro de Metas Comerciales, Presupuesto Operativo Mensual y Punto de Equilibrio
     match /metas_presupuestos/{presupuestoId} {
+      // Un mes aún sin configurar no tiene resource.data para autorizar la lectura.
+      function mesPropio(tenant) {
+        return isValidTenantId(tenant) && isTenantMember(tenant)
+          && presupuestoId.matches(tenant + '_[0-9]{4}-(0[1-9]|1[0-2])');
+      }
+      allow get: if resource == null && isAuth()
+        && (isSuperAdmin() || mesPropio(get(userProfilePath()).data.negocioId));
       allow read: if canReadTenantDocument();
       allow create: if canAdminCreateTenantDocument();
       allow update: if canAdminUpdateTenantDocument();

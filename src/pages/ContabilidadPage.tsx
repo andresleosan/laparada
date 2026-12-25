@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import {
   AlertCircle,
@@ -124,6 +125,9 @@ export function ContabilidadPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            <Link to="/transferencias" className="inline-flex min-h-11 items-center rounded-lg border border-gold-400/40 px-3 text-sm font-semibold text-gold-400 hover:bg-gold-400/10">
+              Conciliación bancaria
+            </Link>
             <Button
               type="button"
               variant="secondary"

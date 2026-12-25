@@ -155,6 +155,7 @@ export interface MapeoPlanCuentasPUC {
   cuentaIvaPorPagar: string;            // ej: "240801" (Impuesto a las ventas por pagar)
   cuentaDescuentosVentas: string;       // ej: "417505" (Devoluciones y Descuentos en Ventas)
   cuentaPropinasPorPagar: string;       // ej: "233525" (Propinas por Distribuir)
+  cuentaAnticiposClientes?: string;
   cuentaCuentasPorCobrar: string;       // ej: "130505" (Clientes Nacionales)
   cuentaGastosInsumos: string;          // ej: "513505" (Gastos Insumos y Servicios)
   centroCostosDefault: string;          // ej: "001"

@@ -331,6 +331,21 @@ describe('cotizacionesService', () => {
     expect(mocks.crearAlertaSilenciosa).toHaveBeenCalledTimes(1);
   });
 
+  it('no aplica a una venta un anticipo sin verificar', async () => {
+    const set = vi.fn();
+    mocks.runTransaction.mockImplementationOnce(async (_db, fn) => fn({
+      get: vi.fn(async () => ({
+        exists: () => true, id: 'cot-pendiente',
+        data: () => ({ negocioId: 'laparada', estado: 'aprobada', anticipoMonto: 4000, anticipoEstado: 'pendiente' }),
+      })),
+      set, update: vi.fn(),
+    }));
+    await expect(convertirCotizacionAVentaYComanda(
+      'laparada', 'cot-pendiente', { metodoPagoSaldo: 'efectivo' }, { productos: [], combos: [] }
+    )).rejects.toThrow(/verifica el anticipo/i);
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it('impide convertir dos veces una cotización ya convertida (idempotencia)', async () => {
     mocks.runTransaction.mockImplementationOnce(async (_db, fn) => {
       return await fn({

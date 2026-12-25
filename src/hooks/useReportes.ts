@@ -9,6 +9,7 @@ import type {
   EstadoResultadosPL,
   Gasto,
   Insumo,
+  MovimientoCartera,
   MovimientoKardex,
   Producto,
   RangoFechaReporte,
@@ -17,6 +18,8 @@ import type {
   TipoPeriodoReporte,
   Venta,
 } from '@/types';
+import { getAbonosCartera } from '@/services/recaudoService';
+import { recaudoVenta } from '@/utils/recaudo';
 import { getUltimosCierres } from '@/services/cierreCajaService';
 import { getTandasPorFecha } from '@/services/tandaVitrinaService';
 import {
@@ -115,6 +118,7 @@ export function useReportes(): UseReportesResult {
     gastosPorCategoria: {},
   });
 
+  const [abonos, setAbonos] = useState<MovimientoCartera[]>([]);
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [domicilios, setDomicilios] = useState<Domicilio[]>([]);
   const [gastos, setGastos] = useState<Gasto[]>([]);
@@ -200,6 +204,7 @@ export function useReportes(): UseReportesResult {
           domiciliosSnap,
           cierresData,
           tandasData,
+          abonosData,
         ] = await Promise.all([
           getDocs(ventasQuery),
           getDocs(gastosQuery),
@@ -210,6 +215,7 @@ export function useReportes(): UseReportesResult {
           getDocs(domiciliosQuery),
           getUltimosCierres(tenantId, 30),
           getTandasPorFecha(tenantId, inicio, fin),
+          getAbonosCartera(tenantId, inicio, fin),
         ]);
 
         if (generation !== requestGenerationRef.current) return;
@@ -224,6 +230,8 @@ export function useReportes(): UseReportesResult {
         const insumosData = insumosSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Insumo));
         const domiciliosData = domiciliosSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Domicilio));
 
+        ventasData.filter(v => v.estado !== 'anulada').forEach(v => recaudoVenta(v));
+        setAbonos(abonosData);
         setVentas(ventasData);
         setDomicilios(domiciliosData);
         setGastos(gastosData);
@@ -233,7 +241,7 @@ export function useReportes(): UseReportesResult {
         setInsumos(insumosData);
         setCierres(cierresData);
         setTandas(tandasData);
-        setResumen(buildAdminReportSummary(ventasData, gastosData));
+        setResumen(buildAdminReportSummary(ventasData, gastosData, abonosData));
         setError(null);
       } catch (err) {
         if (generation !== requestGenerationRef.current) return;
@@ -290,6 +298,7 @@ export function useReportes(): UseReportesResult {
    */
   const estadoResultados = useMemo<EstadoResultadosPL>(() => {
     return calcularEstadoResultados({
+      abonos,
       ventas,
       gastos,
       movimientosKardex,
@@ -298,7 +307,7 @@ export function useReportes(): UseReportesResult {
       insumos,
       periodo: rangoPeriodo,
     });
-  }, [ventas, gastos, movimientosKardex, productos, combos, insumos, rangoPeriodo]);
+  }, [abonos, ventas, gastos, movimientosKardex, productos, combos, insumos, rangoPeriodo]);
 
   /**
    * Cálculo memoizado de analítica de tandas de vitrina del período

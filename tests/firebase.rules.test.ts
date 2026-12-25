@@ -58,7 +58,7 @@ async function seedTenant(
   uid: string,
   email: string,
   estado: 'activo' | 'pendiente' = 'activo',
-  rol: 'admin' | 'cajero' = 'admin'
+  rol: 'admin' | 'cajero' | 'cocinero' | 'domiciliario' = 'admin'
 ) {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
@@ -656,7 +656,7 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant del menú', ()
     await assertFails(updateDoc(ventaRef, { id: 'venta-forjada' }));
   });
 
-  it('solo permite borrar ventas al admin del tenant propietario', async () => {
+  it('conserva la venta y protege el folio del servidor', async () => {
     await seedTenant('tenantA', 'admin-a', 'admin-a@example.com');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();
@@ -680,7 +680,17 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant del menú', ()
       .firestore();
 
     await assertFails(deleteDoc(doc(cajero, 'ventas', 'venta-a')));
-    await assertSucceeds(deleteDoc(doc(admin, 'ventas', 'venta-a')));
+    await assertFails(deleteDoc(doc(admin, 'ventas', 'venta-a')));
+    await assertSucceeds(getDoc(doc(cajero, 'ventas', 'pos_tenantA_operacion123')));
+    await assertFails(getDoc(doc(cajero, 'ventas', 'pos_tenantB_operacion123')));
+    await assertSucceeds(getDoc(doc(cajero, 'clientes', 'cli_tenantA_3101112222')));
+    await assertFails(getDoc(doc(cajero, 'clientes', 'cli_tenantB_3101112222')));
+    await assertSucceeds(getDoc(doc(cajero, 'configuraciones_fiscales', 'tenantA')));
+    await assertFails(setDoc(doc(admin, 'ventas', 'folio'), {
+      ...buildValidSale('tenantA'), consecutivoFiscal: 'POS-1',
+    }));
+    await assertFails(updateDoc(doc(admin, 'ventas', 'venta-a'), { emisionFiscal: true }));
+    await assertSucceeds(updateDoc(doc(admin, 'ventas', 'venta-a'), { estado: 'anulada' }));
   });
 
   it('impide que un admin cree directamente el perfil de otra identidad', async () => {
@@ -1130,7 +1140,7 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant del menú', ()
       })
     );
 
-    // Apertura de cuenta pública debe empezar abierta y en total 0
+    // Las cuentas de mesa se abren en servidor
     await assertFails(
       setDoc(doc(publicDb, 'cuentas_mesas', 'cuenta-falsa'), {
         negocioId: 'tenantA',
@@ -1139,7 +1149,7 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant del menú', ()
         total: 0,
       })
     );
-    await assertSucceeds(
+    await assertFails(
       setDoc(doc(publicDb, 'cuentas_mesas', 'cuenta-nueva'), {
         negocioId: 'tenantA',
         mesaId: 'mesa-1',
@@ -1171,7 +1181,10 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant del menú', ()
       })
     );
 
-    // Comanda directa en domicilios con origen pos exige estado pendiente y total >= 0
+    // Toda comanda pública requiere validación de servidor
+    await assertFails(setDoc(doc(publicDb, 'domicilios', 'directa'), {
+      negocioId: 'tenantA', origen: 'pos', estado: 'pendiente', items: [], total: 12000,
+    }));
     await assertFails(
       setDoc(doc(publicDb, 'domicilios', 'comanda-invalida'), {
         negocioId: 'tenantA',
@@ -2445,5 +2458,36 @@ describe.runIf(EMULATORS_AVAILABLE)('Firestore rules multi-tenant de Histórico 
     await assertSucceeds(deleteDoc(docRefA));
     await assertSucceeds(deleteDoc(fumRefA));
     await assertSucceeds(deleteDoc(carnetRefA));
+  });
+});
+describe.runIf(EMULATORS_AVAILABLE)('Separación de caja y preparación', () => {
+  it('la numeración solo puede configurarse bajo el ID del propio negocio', async () => {
+    const email = 'admin@turno.invalid';
+    await seedTenant('sedeA','administrador',email);
+    const db = testEnv.authenticatedContext('administrador',{email}).firestore();
+    const datos = {negocioId:'sedeA', habilitado:false};
+    await assertFails(setDoc(doc(db,'configuraciones_fiscales','sedeB'), datos));
+    await assertSucceeds(setDoc(doc(db,'configuraciones_fiscales','sedeA'), datos));
+  });
+  it.each(['cocinero', 'domiciliario'] as const)('restringe la contabilidad de %s y permite su entrega', async rol => {
+    const email = rol + '@turno.invalid';
+    const negocioId = 'negocioTurno';
+    await seedTenant(negocioId, rol, email, 'activo', rol);
+    const db = testEnv.authenticatedContext(rol,{email}).firestore();
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      for (const col of ['ventas','cajas','cierres_caja']) {
+        await setDoc(doc(ctx.firestore(), col, 'cierre'),{negocioId,total:1000});
+      }
+    });
+    for (const col of ['ventas','cajas','cierres_caja']) {
+      await assertFails(getDoc(doc(db,col,'cierre')));
+    }
+    await assertFails(setDoc(doc(db,'ventas','pos_invalido'),{negocioId,total:1000}));
+    await assertFails(setDoc(doc(db,'cajas','caja2'),{negocioId,total:1000}));
+    const ventaId = 'domicilio_pedido';
+    await setDoc(doc(db,'domicilios','pedido'),{negocioId,estado:'entregado',ventaId,total:1000});
+    const venta = {negocioId,tipoEntrega:'domicilio',domicilioId:'pedido',total:1000};
+    await assertFails(setDoc(doc(db,'ventas',ventaId),{...venta,total:1001}));
+    await assertSucceeds(setDoc(doc(db,'ventas',ventaId), venta));
   });
 });

@@ -65,6 +65,7 @@ export async function guardarVentaOffline(
   const db = await openOfflineDB();
 
   const id = datos.id || crypto.randomUUID();
+  if (!/^[A-Za-z0-9-]{1,128}$/.test(id)) throw new Error('Identificador de venta inválido.');
   const ventaOffline: VentaPendienteOffline = {
     ...datos,
     id,
@@ -77,9 +78,10 @@ export async function guardarVentaOffline(
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_VENTAS, 'readwrite');
     const store = tx.objectStore(STORE_VENTAS);
-    const request = store.put(ventaOffline);
-
-    request.onsuccess = () => resolve(ventaOffline);
+    // Un cobro no se confirma hasta que IndexedDB complete la escritura.
+    const request = store.add(ventaOffline);
+    tx.oncomplete = () => resolve(ventaOffline);
+    tx.onabort = () => reject(tx.error || new Error('No se confirmó la venta local.'));
     request.onerror = () => reject(request.error || new Error('Error al guardar venta offline'));
   });
 }
@@ -120,7 +122,9 @@ export async function contarVentasPendientes(negocioId: string): Promise<number>
 /**
  * Elimina una venta de la cola offline (por ejemplo, tras sincronización exitosa o descarte).
  */
-export async function eliminarVentaPendiente(id: string, negocioId: string): Promise<void> {
+export async function eliminarVentaPendiente(
+  id: string, negocioId: string, anulacionConfirmada = false
+): Promise<void> {
   const tenantId = requireTenantId(negocioId);
   const db = await openOfflineDB();
 
@@ -128,23 +132,49 @@ export async function eliminarVentaPendiente(id: string, negocioId: string): Pro
     const tx = db.transaction(STORE_VENTAS, 'readwrite');
     const store = tx.objectStore(STORE_VENTAS);
 
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error('No se pudo confirmar el borrado local.'));
     // Verificamos pertenencia al negocio antes de borrar
     const getReq = store.get(id);
     getReq.onsuccess = () => {
       const item = getReq.result as VentaPendienteOffline | undefined;
-      if (!item) {
-        resolve();
-        return;
-      }
+      if (!item) return;
       if (item.negocioId !== tenantId) {
         reject(new Error('La venta no pertenece al negocio activo'));
         return;
       }
+      if (item.anulacionPorVoz && !anulacionConfirmada) {
+        reject(new Error('Anulación pendiente. Sincroniza como administrador.'));
+        return;
+      }
       const delReq = store.delete(id);
-      delReq.onsuccess = () => resolve();
       delReq.onerror = () => reject(delReq.error || new Error('Error al eliminar venta offline'));
     };
     getReq.onerror = () => reject(getReq.error || new Error('Error al validar venta offline'));
+  });
+}
+
+/** El borrado por otra pestaña y la solicitud de anulación se serializan en IndexedDB. */
+export async function solicitarAnulacionOffline(id: string, negocioId: string, nombre: string): Promise<boolean> {
+  const tenantId = requireTenantId(negocioId);
+  const db = await openOfflineDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_VENTAS, 'readwrite');
+    const store = tx.objectStore(STORE_VENTAS);
+    const req = store.get(id);
+    let marcada = false;
+    tx.oncomplete = () => resolve(marcada);
+    tx.onabort = () => reject(tx.error || new Error('No se pudo confirmar la anulación local.'));
+    req.onsuccess = () => {
+      const venta = req.result as VentaPendienteOffline | undefined;
+      if (!venta) return;
+      if (venta.negocioId !== tenantId) {
+        reject(new Error('La venta no pertenece al negocio activo'));
+        return;
+      }
+      marcada = true;
+      store.put({ ...venta, anulacionPorVoz: nombre || 'Administrador', estadoSync: 'pendiente' });
+    };
   });
 }
 
@@ -191,6 +221,22 @@ export async function actualizarEstadoVentaPendiente(
   });
 }
 
+/** El mismo ID y la hora original viajan en cada intento, incluso tras una recarga. */
+export function enviarVentaPendiente(venta: VentaPendienteOffline): Promise<string> {
+  return registrarVenta(
+    venta.negocioId, venta.items, venta.total, venta.metodoPago, venta.direccion,
+    venta.clienteTelefono, venta.fotoTransferenciaPath, venta.tipoEntrega,
+    venta.clienteNombre, venta.barrio, undefined,
+    {
+      operacionId: venta.id, fechaCobroIso: venta.fechaCreacion, anulacionPorVoz: venta.anulacionPorVoz,
+      subtotal: venta.subtotal, descuento: venta.descuento, descuentoMotivo: venta.descuentoMotivo,
+      propina: venta.propina, baseGravable: venta.baseGravable, valorImpuesto: venta.valorImpuesto,
+      tarifaImpuesto: venta.tarifaImpuesto, tipoImpuesto: venta.tipoImpuesto,
+      resolucionDian: venta.resolucionDian, tipoServicio: venta.tipoServicio, costoEmpaque: venta.costoEmpaque,
+    }
+  );
+}
+
 /**
  * Procesa la cola de ventas pendientes en orden FIFO hacia Firestore.
  */
@@ -212,78 +258,10 @@ export async function sincronizarVentasPendientes(negocioId: string): Promise<Sy
     try {
       await actualizarEstadoVentaPendiente(venta.id, tenantId, 'sincronizando');
 
-      // Intentamos registrar en Firestore con la lógica unificada de ventas
-      if (
-        venta.subtotal !== undefined ||
-        venta.propina !== undefined ||
-        venta.descuento !== undefined ||
-        venta.tipoServicio !== undefined ||
-        venta.costoEmpaque !== undefined
-      ) {
-        await registrarVenta(
-          tenantId,
-          venta.items,
-          venta.total,
-          venta.metodoPago,
-          venta.direccion,
-          venta.clienteTelefono,
-          undefined,
-          venta.tipoEntrega,
-          venta.clienteNombre,
-          venta.barrio,
-          undefined,
-          {
-            subtotal: venta.subtotal,
-            descuento: venta.descuento,
-            descuentoMotivo: venta.descuentoMotivo,
-            propina: venta.propina,
-            consecutivoFiscal: venta.consecutivoFiscal,
-            baseGravable: venta.baseGravable,
-            valorImpuesto: venta.valorImpuesto,
-            tarifaImpuesto: venta.tarifaImpuesto,
-            tipoImpuesto: venta.tipoImpuesto,
-            resolucionDian: venta.resolucionDian,
-            tipoServicio: venta.tipoServicio,
-            costoEmpaque: venta.costoEmpaque,
-          }
-        );
-      } else if (venta.clienteNombre || venta.barrio || venta.consecutivoFiscal) {
-        await registrarVenta(
-          tenantId,
-          venta.items,
-          venta.total,
-          venta.metodoPago,
-          venta.direccion,
-          venta.clienteTelefono,
-          undefined,
-          venta.tipoEntrega,
-          venta.clienteNombre,
-          venta.barrio,
-          undefined,
-          {
-            consecutivoFiscal: venta.consecutivoFiscal,
-            baseGravable: venta.baseGravable,
-            valorImpuesto: venta.valorImpuesto,
-            tarifaImpuesto: venta.tarifaImpuesto,
-            tipoImpuesto: venta.tipoImpuesto,
-            resolucionDian: venta.resolucionDian,
-          }
-        );
-      } else {
-        await registrarVenta(
-          tenantId,
-          venta.items,
-          venta.total,
-          venta.metodoPago,
-          venta.direccion,
-          venta.clienteTelefono,
-          undefined,
-          venta.tipoEntrega
-        );
-      }
+      await enviarVentaPendiente(venta);
 
       // Si fue exitosa, la eliminamos de la cola local
-      await eliminarVentaPendiente(venta.id, tenantId);
+      await eliminarVentaPendiente(venta.id, tenantId, Boolean(venta.anulacionPorVoz));
       resultado.exitosas += 1;
     } catch (error) {
       const mensaje = error instanceof Error ? error.message : 'Error desconocido al sincronizar';

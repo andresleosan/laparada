@@ -44,7 +44,7 @@ import {
 import { auth } from '@/services/firebase';
 import { getProductos, getCombos, onProductosChange, onCombosChange } from '@/services/productosService';
 import { getNegocioPorSlug, getNegociosActivosPublicos } from '@/services/negociosService';
-import { getConfiguracionZonasDomicilio } from '@/services/domiciliosService';
+import { leerTarifarioPublico } from '@/services/domiciliosService';
 import {
   ConfiguracionZonasDomicilio,
   FiltroDietetico,
@@ -54,7 +54,8 @@ import {
   MetodoPago,
 } from '@/types';
 import { Negocio, DEFAULT_NEGOCIO_ID } from '@/types/negocio';
-import { createPublicOrder } from '@/services/publicOrderService';
+import { descuentoWeb } from '../../firebase-functions/src/orders/cuponStorefront';
+import { createPublicOrder, transferenciaDisponible } from '@/services/publicOrderService';
 import { formatCOP } from '@/utils/formatCOP';
 import { evaluarDisponibilidadNegocio } from '@/utils/horariosUtils';
 import {
@@ -91,11 +92,10 @@ import {
   construirNotasPedidoStorefrontConCombos,
   esComboPersonalizable,
   formatearResumenCortoEleccionesCombo,
-  getComboPersonalizableDefault,
 } from '@/utils/combosPersonalizablesUtils';
 import type { Promocion } from '@/types/promocion';
 import { onPromocionesActivasChange } from '@/services/promocionesService';
-import { estaPromocionVigente, validarCodigoCupon } from '@/utils/promocionesUtils';
+import { estaPromocionVigente } from '@/utils/promocionesUtils';
 import {
   getConfiguracionZonasDefault,
   listarBarriosDisponibles,
@@ -324,17 +324,14 @@ export function LandingTiendaPage() {
   const pendingOrderRef = useRef<{ key: string; fingerprint: string } | null>(null);
 
   // Estado de Confirmación de Pedido
-  const [pedidoExitoso, setPedidoExitoso] = useState<{ id: string; total: number; rastreoToken?: string } | null>(null);
+  const [pedidoExitoso, setPedidoExitoso] = useState<{ id: string; total: number; rastreoToken?: string; envioIncluido: boolean } | null>(null);
 
   // Estados de Promociones y Cupones Storefront
   const [promociones, setPromociones] = useState<Promocion[]>([]);
   const [codigoCuponInput, setCodigoCuponInput] = useState('');
-  const [cuponValidado, setCuponValidado] = useState<{
-    valido: boolean;
-    promocion?: Promocion;
-    descuentoCOP: number;
-    error?: string;
-  } | null>(null);
+  const [aplicarCupon, setAplicarCupon] = useState(false);
+  const [transferenciaHabilitada, setTransferenciaHabilitada] = useState(false);
+  const [tieneTarifario, setTieneTarifario] = useState(false);
   const [configZonasDomicilio, setConfigZonasDomicilio] = useState<ConfiguracionZonasDomicilio>(() =>
     getConfiguracionZonasDefault(DEFAULT_NEGOCIO_ID)
   );
@@ -360,20 +357,27 @@ export function LandingTiendaPage() {
     if (!activeNegocioId || errorNegocio) return;
     let cancelado = false;
 
-    getConfiguracionZonasDomicilio(activeNegocioId)
-      .then((config) => {
-        if (!cancelado) setConfigZonasDomicilio(config);
-      })
-      .catch(() => {
-        if (!cancelado) {
-          setConfigZonasDomicilio(getConfiguracionZonasDefault(activeNegocioId));
-        }
-      });
+    setTieneTarifario(false);
+    leerTarifarioPublico(activeNegocioId).then(config => {
+      if (cancelado) return;
+      setTieneTarifario(!!config);
+      setConfigZonasDomicilio(config || getConfiguracionZonasDefault(activeNegocioId));
+    }).catch(() => { if (!cancelado) setTieneTarifario(false); });
 
-    return () => {
-      cancelado = true;
-    };
-  }, [activeNegocioId, errorNegocio]);
+    return () => { cancelado = true; };
+  }, [activeNegocioId, errorNegocio, modalCheckoutAbierto]);
+
+  useEffect(() => {
+    let vigente = true;
+    setTransferenciaHabilitada(false);
+    setMetodoPago('efectivo');
+    if (modalCheckoutAbierto) {
+      transferenciaDisponible(activeNegocioId).then(activa => {
+        if (vigente) setTransferenciaHabilitada(activa);
+      }).catch(() => { if (vigente) setTransferenciaHabilitada(false); });
+    }
+    return () => { vigente = false; };
+  }, [activeNegocioId, modalCheckoutAbierto]);
 
   const promocionesEnVivoStorefront = useMemo(() => {
     return promociones.filter(
@@ -405,9 +409,7 @@ export function LandingTiendaPage() {
 
     const normalizarCombos = (combosData: Combo[]): Combo[] => {
       const visibles = combosData.filter((c) => c.disponible !== false || c.control86?.agotado86);
-      if (esInsignia && !visibles.some((c) => esComboPersonalizable(c))) {
-        visibles.push(getComboPersonalizableDefault(activeNegocioId));
-      }
+
       return visibles;
     };
 
@@ -598,10 +600,21 @@ export function LandingTiendaPage() {
   const totalItemsCarrito = carrito.reduce((sum, item) => sum + item.cantidad, 0);
 
   const barriosDisponibles = useMemo(
-    () => listarBarriosDisponibles(configZonasDomicilio),
-    [configZonasDomicilio]
+    () => tieneTarifario ? listarBarriosDisponibles(configZonasDomicilio) : [],
+    [configZonasDomicilio, tieneTarifario]
   );
 
+  const evaluarCupon = () => {
+    const codigo = codigoCuponInput.trim().toUpperCase();
+    const promocion = promociones.find(p => p.tipo === 'cupon_descuento' && p.codigoCupon?.trim().toUpperCase() === codigo);
+    const descuentoCOP = promocion ? descuentoWeb(promocion, activeNegocioId, codigo, carrito.map(item => {
+      const fuente = item.tipo === 'producto' ? productos : combos;
+      const categoria = fuente.find(v => v.id === item.referenciaId)?.categoria;
+      return { ...item, categoriaId: categoriasDB.find(c => c.nombre.trim().toLowerCase() === categoria?.trim().toLowerCase())?.id };
+    }), Date.now()) : 0;
+    return { valido: descuentoCOP > 0, promocion, descuentoCOP, error: 'El cupón no está vigente o no aplica a esta compra.' };
+  };
+  const cuponValidado = aplicarCupon ? evaluarCupon() : null;
   const subtotalNetoCheckout = Math.max(
     0,
     totalCarrito - (cuponValidado?.valido ? cuponValidado.descuentoCOP : 0)
@@ -611,6 +624,9 @@ export function LandingTiendaPage() {
     () => resolverTarifaPorBarrio(barrioCliente, configZonasDomicilio, subtotalNetoCheckout),
     [barrioCliente, configZonasDomicilio, subtotalNetoCheckout]
   );
+
+  const totalCheckout = subtotalNetoCheckout + (tieneTarifario ? resolucionTarifaStorefront.tarifaEnvio : 0);
+  const inferiorMinimo = tieneTarifario && subtotalNetoCheckout < resolucionTarifaStorefront.pedidoMinimo;
 
   // Extraer categorías únicas para la tienda pública
   const categoriasDisponibles = useMemo(() => {
@@ -812,21 +828,22 @@ export function LandingTiendaPage() {
     setCargandoPedido(true);
     try {
       const pagaCon = metodoPago === 'efectivo' ? parseCashAmountCOP(pagaConCuanto) : undefined;
-      const etiquetaCupon =
-        cuponValidado?.valido && cuponValidado.promocion
-          ? `[Cupón: ${cuponValidado.promocion.codigoCupon} (-${formatCOP(cuponValidado.descuentoCOP)})]`
-          : '';
+      if (inferiorMinimo || totalCheckout <= 0 || (cuponValidado && !cuponValidado.valido)) {
+        createToast('Revisa el cupón y el importe del pedido', 'error');
+        return;
+      }
       const notasConCupon = construirNotasPedidoStorefrontConCombos(
         carrito,
         notasCliente,
-        etiquetaCupon,
+        '',
         300
       );
 
       const orderData = {
         negocioId: activeNegocioId,
-        items: carrito.map(({ tipo, referenciaId, cantidad }) => ({
+        items: carrito.map(({ tipo, referenciaId, cantidad, eleccionesCombo }) => ({
           tipo,
+          ...(eleccionesCombo?.length && { elecciones: eleccionesCombo.map(({ grupoId, opcionId }) => ({ grupoId, opcionId })) }),
           referenciaId,
           cantidad,
         })),
@@ -834,6 +851,10 @@ export function LandingTiendaPage() {
         clienteTelefono: telefonoCliente.trim(),
         direccion: direccionCliente.trim(),
         barrio: barrioCliente.trim(),
+        montoConfirmadoCOP: totalCheckout,
+        ...(cuponValidado?.valido && cuponValidado.promocion && {
+          cupon: { promocionId: cuponValidado.promocion.id, codigo: codigoCuponInput.trim().toUpperCase() },
+        }),
         ...(notasConCupon && { notas: notasConCupon }),
         metodoPago,
         ...(pagaCon ? { pagaCon } : {}),
@@ -853,17 +874,20 @@ export function LandingTiendaPage() {
 
       setPedidoExitoso({
         id: result.codigo,
+        envioIncluido: tieneTarifario,
         total: result.total,
         rastreoToken: result.rastreoToken,
       });
 
       pendingOrderRef.current = null;
       setCarrito([]);
+      setAplicarCupon(false);
+      setCodigoCuponInput('');
       setNotasCliente('');
       setSalsasCasaSeleccionadas([]);
       setModalCheckoutAbierto(false);
       setCarritoAbierto(false);
-      createToast('Pedido recibido. Confirmaremos los detalles por WhatsApp.', 'success');
+      createToast('Pedido recibido.', 'success');
     } catch (error) {
       console.error('Error enviando pedido:', error);
       createToast(
@@ -2284,6 +2308,7 @@ export function LandingTiendaPage() {
                     <input
                       type="radio"
                       name="metodo-pago"
+                      disabled={!transferenciaHabilitada}
                       value="transferencia"
                       checked={metodoPago === 'transferencia'}
                       onChange={() => setMetodoPago('transferencia')}
@@ -2291,6 +2316,7 @@ export function LandingTiendaPage() {
                     />
                     <Send size={16} aria-hidden="true" />
                     <span>Transferencia manual</span>
+                    {!transferenciaHabilitada && <span className="text-xs">No disponible</span>}
                   </label>
 
                 </div>
@@ -2301,7 +2327,7 @@ export function LandingTiendaPage() {
                   label="¿Con cuánto pagas? (valor completo en pesos)"
                   type="number"
                   inputMode="numeric"
-                  min={totalCarrito}
+                  min={totalCheckout}
                   value={pagaConCuanto}
                   onChange={(e) => setPagaConCuanto(e.target.value)}
                   placeholder="Ej: 50000"
@@ -2335,7 +2361,7 @@ export function LandingTiendaPage() {
                     value={codigoCuponInput}
                     onChange={(e) => {
                       setCodigoCuponInput(e.target.value.toUpperCase());
-                      setCuponValidado(null);
+                      setAplicarCupon(false);
                     }}
                     placeholder="Ej: PARADA20"
                     className="flex-1 rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs font-mono uppercase font-bold tracking-wider text-white placeholder-neutral-500 focus:border-amber-400 focus:outline-none"
@@ -2344,13 +2370,8 @@ export function LandingTiendaPage() {
                     type="button"
                     onClick={() => {
                       if (!codigoCuponInput.trim()) return;
-                      const res = validarCodigoCupon(
-                        promociones,
-                        codigoCuponInput,
-                        totalCarrito,
-                        'storefront'
-                      );
-                      setCuponValidado(res);
+                      const res = evaluarCupon();
+                      setAplicarCupon(true);
                       if (res.valido) {
                         createToast(`¡Cupón ${codigoCuponInput.toUpperCase()} aplicado con éxito!`, 'success');
                       } else {
@@ -2389,54 +2410,34 @@ export function LandingTiendaPage() {
                       <span>Cupón ({cuponValidado.promocion?.codigoCupon || codigoCuponInput}):</span>
                       <span>-{formatCOP(cuponValidado.descuentoCOP)}</span>
                     </div>
-                    <div className="flex items-center justify-between font-bold border-t border-neutral-800 pt-2">
-                      <span>Total estimado:</span>
-                      <span className="font-display text-xl font-black text-amber-400">
-                        {formatCOP(Math.max(0, totalCarrito - cuponValidado.descuentoCOP))}
-                      </span>
-                    </div>
+
                   </>
                 )}
-                <div className="flex items-start justify-between gap-4 border-t border-neutral-800 pt-2 text-xs text-neutral-300">
-                  <span>Entrega a domicilio:</span>
-                  <span className="text-right font-semibold text-emerald-400">
-                    Se confirma antes de despachar
-                  </span>
+                <div data-testid="storefront-zona-domicilio-info" className="border-t border-neutral-800 pt-2 text-xs">
+                  {tieneTarifario ? <>
+                    <div className="flex justify-between gap-2">
+                      <span><Bike size={14} className="inline" /> {resolucionTarifaStorefront.zona?.nombre || 'Tarifa estándar de cobertura'}</span>
+                      <span>{resolucionTarifaStorefront.esEnvioGratis ? '¡Envío GRATIS!' : formatCOP(resolucionTarifaStorefront.tarifaEnvio)}</span>
+                    </div>
+                    <p>Tiempo estimado: ~{resolucionTarifaStorefront.tiempoEstimadoMin} min</p>
+                    {inferiorMinimo && <p role="alert">Compra mínima después de descuentos: {formatCOP(resolucionTarifaStorefront.pedidoMinimo)}</p>}
+                  </> : <p>Envío por confirmar con el negocio, no incluido en el total.</p>}
                 </div>
-                <div
-                  data-testid="storefront-zona-domicilio-info"
-                  className="flex items-center justify-between gap-3 border-t border-neutral-800/80 pt-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300">
-                      <Bike className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">
-                        {resolucionTarifaStorefront.zona
-                          ? resolucionTarifaStorefront.zona.nombre
-                          : 'Tarifa estándar de cobertura'}
-                      </span>
-                    </span>
-                    <span className="block text-[11px] text-neutral-400">
-                      Tiempo estimado: ~{resolucionTarifaStorefront.tiempoEstimadoMin} min
-                    </span>
-                  </div>
-                  <span className="shrink-0 font-bold text-amber-300">
-                    {resolucionTarifaStorefront.esEnvioGratis
-                      ? '¡Envío GRATIS!'
-                      : formatCOP(resolucionTarifaStorefront.tarifaEnvio)}
-                  </span>
+                <div className="flex justify-between font-bold">
+                  <span>{tieneTarifario ? 'Total con envío' : 'Total sin envío'}</span>
+                  <span>{formatCOP(totalCheckout)}</span>
                 </div>
               </div>
 
               <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-neutral-200">
                 <input
                   type="checkbox"
+                  key={String(tieneTarifario) + totalCheckout}
                   required
                   className="mt-0.5 h-5 w-5 shrink-0 accent-amber-400"
                 />
                 <span>
-                  Entiendo que el valor del domicilio se confirma por WhatsApp y se suma antes de
-                  despachar el pedido.
+                  Confirmo el importe de {formatCOP(totalCheckout)}{tieneTarifario ? ' con envío incluido.' : ' sin incluir el envío pendiente de confirmar.'}
                 </span>
               </label>
 
@@ -2457,7 +2458,7 @@ export function LandingTiendaPage() {
                   type="submit"
                   variant="primary"
                   loading={cargandoPedido}
-                  disabled={cargandoPedido}
+                  disabled={cargandoPedido || inferiorMinimo || totalCheckout <= 0 || (metodoPago === 'transferencia' && !transferenciaHabilitada) || (aplicarCupon && !cuponValidado?.valido)}
                   className="flex-1 text-xs font-bold bg-amber-500 text-neutral-950 hover:bg-amber-400"
                 >
                   Enviar pedido
@@ -2485,8 +2486,9 @@ export function LandingTiendaPage() {
               ¡Pedido recibido!
             </h3>
             <p className="text-xs text-neutral-300">
-              <strong>{nombreTienda}</strong> recibió tu pedido. Te contactaremos para confirmar la
-              disponibilidad y el valor del domicilio antes de despacharlo.
+              <strong>{nombreTienda}</strong> recibió tu pedido. {pedidoExitoso.envioIncluido
+                ? 'El importe incluye el envío.'
+                : 'El negocio te confirmará el costo del envío antes de despacharlo.'}
             </p>
 
             <div className="p-4 bg-neutral-950 rounded-2xl border border-neutral-800 space-y-1">
@@ -2497,7 +2499,7 @@ export function LandingTiendaPage() {
                 {pedidoExitoso.id}
               </span>
               <p className="text-xs text-neutral-400 mt-1">
-                Subtotal de productos: <strong>{formatCOP(pedidoExitoso.total)}</strong>
+                {pedidoExitoso.envioIncluido ? 'Total con envío' : 'Total sin envío'} <strong>{formatCOP(pedidoExitoso.total)}</strong>
               </p>
             </div>
 

@@ -120,3 +120,35 @@ Cada tarea pendiente debe estar clasificada con exactamente uno de estos 6 nivel
 ## Estado operativo al 24 de diciembre de 2026
 
 Se cerraron las tareas 103 y 104. Consulta la [guía de conciliación](docs/CONCILIACION_BANCARIA.md) y la [hoja de ruta](docs/HOJA_DE_RUTA_PRODUCCION.md). WhatsApp se validó sin envíos ni activación, por decisión del propietario. [Estado de la conexión y requisitos de una futura activación](PENDIENTE_WHATSAPP.md).
+
+## Intervención de producción del 24 de diciembre de 2026
+
+Las tareas completadas son cambios técnicos. Los criterios de aceptación operativa que requieren datos, costes o pruebas reales siguen identificados por separado en la [guía de operación](docs/OPERACION_PRODUCCION.md).
+
+- [x] **Tarea 105 — Perfil oficial, panel de preparación por negocio y permisos de los cuatro perfiles.** `Argon (High)`
+- [x] **Tarea 106 — Emisión provisional y reserva fiscal por venta en el servidor.** `Argon (High)`
+- [x] **Tarea 107 — Cobros POS persistentes por clave y fecha de origen, con reintentos sin duplicados.** `Argon (High)`
+- [x] **Tarea 108 — Recaudo neto de anticipos, bonos y abonos en caja e informes.** `Argon (High)`
+- [x] **Tarea 109 — Validación en servidor de tarifa, total, cupón, opciones y disponibilidad de transferencia.** `Argon (High)`
+- [x] **Tarea 110 — Protección contra borrado y recuperación ensayada en emuladores.** `Argon (High)`
+- [x] **Tarea 111 — Pruebas de escritura aisladas y controles de lectura en producción.** `Argon (Medium)`
+- [x] **Tarea 112 — Salón QR sin mesas simuladas, cuenta y cierre transaccionales.** `Argon (High)`
+- [x] **Tarea 113 — Comprobaciones de preparación del catálogo, inventario y cuentas de cobro.** `Argon (Medium)`
+- [x] **Tarea 114 — Efectos de inventario, porciones y cliente en las transacciones de venta.** `Argon (High)`
+- [x] **Tarea 115 — Anulación de voz con registro, autorización y reversión.** `Argon (High)`
+- [x] **Tarea 116 — Liquidación por fecha de entrega en Colombia e índice de producción.** `Argon (Medium)`
+- [x] **Tarea 117 — Ensayo autenticado con dos negocios, cuatro perfiles, comprobante y CSV.** `Argon (High)`
+- [x] **Tarea 118 — Primera recarga sin conexión y POS provisional con sesión limitada.** `Argon (High)`
+- [x] **Tarea 119 — Disponibilidad de los dos sitios e incidentes de servicio en Cloud Monitoring.** `Argon (Medium)`
+- [x] **Tarea 120 — Verificación de App Check, recursos de los dos sitios y CORS de respaldo.** `Argon (High)`
+- [x] **Tarea 121 — Inventario histórico agregado y contadores por cliente con ventanas reutilizables.** `Argon (Medium)`
+
+## Cierre operativo pendiente
+
+- [ ] **Tarea 122 — Confirmar sede, contacto, horarios, personal, tarifas, mesas, menú y existencias reales.** `Argon (Medium)`
+- [ ] **Tarea 123 — Validar datos fiscales, cuentas y PUC con el operador antes de habilitar los servicios que correspondan.** `Argon (High)`
+- [ ] **Tarea 124 — Aprobar costes y retención, activar copia administrada, probarla en una base aislada y decidir sobre el registro heredado.** `Argon (High)`
+- [ ] **Tarea 125 — Confirmar responsables, presupuesto y canal. Verificar recepción de una alerta y su recuperación.** `Argon (Medium)`
+- [ ] **Tarea 126 — Aceptación en la caja física, impresión y lectura privada autorizada en ambos alojamientos.** `Argon (High)`
+
+WhatsApp queda aplazado por solicitud del propietario.

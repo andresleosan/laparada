@@ -122,18 +122,8 @@ export function DashboardPage() {
   ayer.setDate(ayer.getDate() - 1);
   const pedidosAyer = countSalesOnDate(ventas, ayer);
 
-  // Calcular transferencias de hoy
-  const ventasTransferencia = ventas
-    .filter(v => {
-      const fechaVentaDate = toValidAdminDate(v.fecha);
-      if (!fechaVentaDate) return false;
-      const normalizedSaleDate = new Date(fechaVentaDate);
-      normalizedSaleDate.setHours(0, 0, 0, 0);
-      const hoy = new Date();
-      hoy.setHours(0, 0, 0, 0);
-      return normalizedSaleDate.getTime() === hoy.getTime() && v.metodoPago === 'transferencia';
-    })
-    .reduce((sum, v) => sum + (v.total || 0), 0);
+  // Mismo recaudo neto del cierre, incluidos los abonos de cartera.
+  const ventasTransferencia = resumenDiaCierre.ventasTransferencia || 0;
 
   // Total general: solo medios offline vigentes.
   const totalGeneral = (cajaActual?.saldoActual || 0) + ventasTransferencia;

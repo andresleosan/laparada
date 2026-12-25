@@ -311,8 +311,8 @@ export function useCocinaKDS(): UseCocinaKdsResult {
     async (comandaId: string) => {
       setActionLoadingId(comandaId);
       try {
-        await finalizarDomicilio(comandaId, tenantId);
-        createToast('🎉 Comanda entregada y venta registrada', 'success', 3000);
+        const venta = await finalizarDomicilio(comandaId, tenantId);
+        createToast(venta ? 'Comanda entregada y venta registrada' : 'Comanda entregada. El cobro se realiza en la mesa.', 'success', 3000);
         void cargarEntregadosHoy();
       } catch (err) {
         console.error('Error entregando comanda desde cocina:', err);

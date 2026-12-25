@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 import { useNegocio } from '@/context/NegocioContext';
 import { useFacturacion } from '@/hooks/useFacturacion';
-import { getVentasRecientes } from '@/services/ventasService';
+import { getVentasDiaFiscal } from '@/services/facturacionService';
+import { obtenerFechaIsoColombia } from '@/utils/tiqueterasUtils';
 import type { ComprobanteZ, TicketVentaData, Venta } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -35,6 +36,7 @@ export function FacturacionPage() {
     configuracion,
     comprobantesZ,
     evaluacionResolucion,
+    asignarConsecutivo,
     guardarConfiguracion,
     generarCorteZ,
     guardarCorteZ,
@@ -48,7 +50,7 @@ export function FacturacionPage() {
 
   // Estado para fecha de corte Z
   const [fechaCorteSeleccionada, setFechaCorteSeleccionada] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
+    obtenerFechaIsoColombia()
   );
 
   // Modales
@@ -58,27 +60,31 @@ export function FacturacionPage() {
   const [modalTicketOpen, setModalTicketOpen] = useState(false);
   const [guardandoCorte, setGuardandoCorte] = useState(false);
 
-  // Cargar ventas recientes
+  const [diaCargado, setDiaCargado] = useState('');
   useEffect(() => {
-    if (!negocioId) return;
-    getVentasRecientes(negocioId, 250)
-      .then((res) => {
+    let activo = true;
+    setVentas([]);
+    setDiaCargado('');
+    if (!negocioId || !fechaCorteSeleccionada || pestañaActiva === 'resolucion') return;
+    getVentasDiaFiscal(negocioId, fechaCorteSeleccionada)
+      .then(res => {
+        if (!activo) return;
         setVentas(res);
+        setDiaCargado(negocioId + '/' + fechaCorteSeleccionada);
       })
-      .catch((err) => {
-        console.error('Error al cargar ventas en facturación:', err);
+      .catch(() => {
+        if (activo) createToast('No se pudo consultar el día completo. Revisa la conexión.', 'error');
       });
-  }, [negocioId]);
+    return () => { activo = false; };
+  }, [negocioId, fechaCorteSeleccionada, pestañaActiva]);
 
-  // Ventas correspondientes a la fecha de corte seleccionada
-  const ventasFechaCorte = useMemo(() => {
-    return ventas.filter((v) => {
-      if (!v.fecha) return false;
-      const d = new Date(v.fecha.toMillis());
-      const iso = d.toISOString().slice(0, 10);
-      return iso === fechaCorteSeleccionada;
-    });
-  }, [ventas, fechaCorteSeleccionada]);
+  const ventasFechaCorte = diaCargado === negocioId + '/' + fechaCorteSeleccionada ? ventas : [];
+  const permiteCorte = configuracion.habilitado && configuracion.negocioId === negocioId &&
+    ventasFechaCorte.some(v => v.estado !== 'anulada') && ventasFechaCorte.every(v =>
+      v.estado === 'anulada' || (!!v.emisionFiscal && v.emisionFiscal.consecutivoFiscal === v.consecutivoFiscal &&
+        v.emisionFiscal.numeroResolucion === configuracion.resolucion.numeroResolucion &&
+        v.emisionFiscal.prefijo === configuracion.resolucion.prefijo && v.emisionFiscal.nit === configuracion.nit)
+    );
 
   // Corte Z simulado/precalculado para la fecha seleccionada
   const corteZCalculado = useMemo(() => {
@@ -86,18 +92,32 @@ export function FacturacionPage() {
   }, [generarCorteZ, ventasFechaCorte, fechaCorteSeleccionada]);
 
   const handlePrevisualizarCorteZ = () => {
+    if (!permiteCorte) {
+      createToast('Completa la configuración y numera todas las ventas del día antes del corte.', 'error');
+      return;
+    }
     setComprobanteZActivo(corteZCalculado);
     setModalComprobanteZOpen(true);
   };
 
   const handleGuardarCorteZOficial = async () => {
-    if (ventasFechaCorte.length === 0) {
-      createToast('No hay ventas registradas en esta fecha para generar corte', 'error');
+    if (!permiteCorte) {
+      createToast('Revisa la configuración y los folios del día antes de guardar el corte', 'error');
       return;
     }
 
     try {
       setGuardandoCorte(true);
+      const actuales = await getVentasDiaFiscal(negocioId, fechaCorteSeleccionada);
+      if (actuales.length !== ventasFechaCorte.length || actuales.some((v, i) => {
+        const previa = ventasFechaCorte[i];
+        return v.id !== previa.id || v.consecutivoFiscal !== previa.consecutivoFiscal ||
+          v.estado !== previa.estado || v.total !== previa.total;
+      })) {
+        setVentas(actuales);
+        createToast('El día cambió. Revisa el corte actualizado.', 'error');
+        return;
+      }
       await guardarCorteZ(corteZCalculado);
       createToast(
         `Comprobante Z oficial ${corteZCalculado.numeroZ} guardado correctamente`,
@@ -140,7 +160,7 @@ export function FacturacionPage() {
             </span>
           </div>
           <p className="mt-1 text-xs text-neutral-400">
-            Resolución oficial de numeración POS, Comprobante Z de corte fiscal e Impoconsumo (INC 8% / IVA)
+            Numeración interna y cortes POS. Esta pantalla no transmite documentos a la DIAN.
           </p>
         </div>
 
@@ -206,6 +226,7 @@ export function FacturacionPage() {
           />
 
           <ConfiguracionFiscalCard
+            key={configuracion.id || negocioId + '-pendiente'}
             configuracion={configuracion}
             onGuardar={guardarConfiguracion}
           />
@@ -303,12 +324,18 @@ export function FacturacionPage() {
               </div>
             </div>
 
+            {!permiteCorte && (
+              <p className="mt-4 text-sm text-amber-300">
+                El corte requiere ventas con folio de la resolución activa. Revisa los recibos provisionales en Historial POS.
+              </p>
+            )}
             {/* Acciones de corte */}
             <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-neutral-800 pt-4">
               <Button
                 type="button"
                 variant="secondary"
                 onClick={handlePrevisualizarCorteZ}
+                disabled={!permiteCorte}
                 className="min-h-[44px] gap-2 font-medium"
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -319,7 +346,7 @@ export function FacturacionPage() {
                 type="button"
                 variant="primary"
                 onClick={handleGuardarCorteZOficial}
-                disabled={guardandoCorte || ventasFechaCorte.length === 0}
+                disabled={guardandoCorte || !permiteCorte}
                 className="min-h-[44px] gap-2 font-bold px-5"
               >
                 <FileCheck className="h-4 w-4" aria-hidden="true" />
@@ -430,14 +457,28 @@ export function FacturacionPage() {
 
       {/* Vista de Historial de Documentos POS */}
       {pestañaActiva === 'documentos_pos' && (
-        <HistorialDocumentosPosTable
-          ventas={ventas}
-          configuracion={configuracion}
-          onVerTicket={(t) => {
-            setTicketActivo(t);
-            setModalTicketOpen(true);
-          }}
-        />
+        <div className="space-y-4">
+          <Input type="date" aria-label="Fecha del historial POS" value={fechaCorteSeleccionada}
+            onChange={e => setFechaCorteSeleccionada(e.target.value)} />
+          <HistorialDocumentosPosTable
+            ventas={ventasFechaCorte}
+            onEmitir={async venta => {
+              const datos = await asignarConsecutivo(venta.id);
+              if (!datos) return;
+              setVentas(prev => prev.map(v => v.id === venta.id && v.negocioId === negocioId ? {
+                ...v, emisionFiscal: datos, consecutivoFiscal: datos.consecutivoFiscal,
+                baseGravable: datos.baseGravable, valorImpuesto: datos.impuesto,
+                tarifaImpuesto: datos.tarifa, tipoImpuesto: datos.tipoImpuesto,
+              } : v));
+              createToast('Folio asignado. Ya puedes imprimir el recibo.', 'success');
+            }}
+            configuracion={configuracion}
+            onVerTicket={(t) => {
+              setTicketActivo(t);
+              setModalTicketOpen(true);
+            }}
+          />
+        </div>
       )}
 
       {/* Modal de Comprobante Z */}

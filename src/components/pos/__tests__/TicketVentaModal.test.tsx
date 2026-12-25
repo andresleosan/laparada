@@ -133,12 +133,12 @@ describe('TicketVentaModal', () => {
       datosFiscales: {
         razonSocial: 'COMERCIALIZADORA GASTRONÓMICA LA PARADA S.A.S.',
         nombreComercial: 'LA PARADA',
-        nit: '901.845.123',
+        nit: '999.123.456',
         dv: '5',
         regimen: 'responsable_inc',
         responsabilidad: 'Responsable de Impuesto Nacional al Consumo (INC 8%)',
         consecutivoFiscal: 'POS-00154',
-        numeroResolucion: '18764089123456',
+        numeroResolucion: '555550000001',
         prefijo: 'POS',
         rangoTexto: 'del 1 al 10000',
         vigenciaTexto: 'hasta 2027-01-15',
@@ -155,10 +155,22 @@ describe('TicketVentaModal', () => {
     );
 
     expect(html).toContain('COMERCIALIZADORA GASTRONÓMICA LA PARADA S.A.S.');
-    expect(html).toContain('NIT: 901.845.123-5');
+    expect(html).toContain('NIT: 999.123.456-5');
     expect(html).toContain('DOC. EQUIVALENTE POS No. POS-00154');
-    expect(html).toContain('Res. DIAN No. 18764089123456');
+    expect(html).toContain('Res. DIAN No. 555550000001');
     expect(html).toContain('Base Gravable (INC 8%):');
+    for (const provisional of [
+      { ...ticketFiscal, esOffline: true },
+      { ...ticketFiscal, datosFiscales: { ...ticketFiscal.datosFiscales!, nit: '901.845.123' } },
+      { ...ticketFiscal, datosFiscales: { ...ticketFiscal.datosFiscales!, numeroResolucion: '18764089123456' } },
+    ]) {
+      const recibo = renderToStaticMarkup(
+        <TicketVentaModal ticket={provisional} isOpen={true} onClose={vi.fn()} />
+      );
+      expect(recibo).toContain('Recibo provisional');
+      expect(recibo).not.toContain('POS-00154');
+      expect(recibo).not.toContain('Res. DIAN');
+    }
     expect(html).toContain('25.926');
     expect(html).toContain('Impuesto liquidado (8%):');
     expect(html).toContain('2.074');

@@ -18,7 +18,13 @@ interface TicketVentaModalProps {
   onClose: () => void;
 }
 
-export function TicketVentaModal({ ticket, isOpen, onClose }: TicketVentaModalProps) {
+export function TicketVentaModal({ ticket: original, isOpen, onClose }: TicketVentaModalProps) {
+  const fiscal = original?.datosFiscales;
+  // Nunca imprimir los valores de muestra de versiones anteriores ni numerar una venta en cola.
+  const ticket = original && fiscal && (original.esOffline || !fiscal.consecutivoFiscal ||
+      !fiscal.numeroResolucion || fiscal.numeroResolucion === '18764089123456' ||
+      !fiscal.nit || fiscal.nit.replace(/\D/g, '') === '901845123')
+    ? { ...original, datosFiscales: undefined } : original;
   const [telefonoWhatsApp, setTelefonoWhatsApp] = useState('');
   const [copiado, setCopiado] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -128,7 +134,7 @@ export function TicketVentaModal({ ticket, isOpen, onClose }: TicketVentaModalPr
                     </p>
                   )}
                   <p className="text-[10px] text-neutral-700">
-                    NIT: {ticket.datosFiscales.nit}-{ticket.datosFiscales.dv || '0'}
+                    NIT: {ticket.datosFiscales.nit}{ticket.datosFiscales.dv && '-' + ticket.datosFiscales.dv}
                   </p>
                   <p className="text-[9px] text-neutral-600 font-sans">
                     {ticket.datosFiscales.responsabilidad}
@@ -140,13 +146,16 @@ export function TicketVentaModal({ ticket, isOpen, onClose }: TicketVentaModalPr
                 </h3>
               )}
 
-              {ticket.negocioDireccion && (
-                <p className="text-[10px] text-neutral-600">{ticket.negocioDireccion}</p>
+              {(ticket.datosFiscales?.direccionFiscal || ticket.negocioDireccion) && (
+                <p className="text-[10px] text-neutral-600">{ticket.datosFiscales?.direccionFiscal || ticket.negocioDireccion}</p>
               )}
               {ticket.negocioTelefono && (
                 <p className="text-[10px] text-neutral-600">Tel: {ticket.negocioTelefono}</p>
               )}
 
+              {!ticket.datosFiscales && (
+                <p className="mt-2 text-xs font-bold text-black">Recibo provisional · Sin folio fiscal</p>
+              )}
               {ticket.datosFiscales && (
                 <div className="mt-1.5 rounded border border-neutral-300 bg-white/60 p-1 text-center">
                   <p className="font-bold text-[11px] text-black">
@@ -253,14 +262,14 @@ export function TicketVentaModal({ ticket, isOpen, onClose }: TicketVentaModalPr
                 <>
                   <div className="flex justify-between text-[10px] text-neutral-600 border-t border-dotted border-neutral-300 pt-0.5">
                     <span>
-                      Base Gravable ({ticket.datosFiscales.tipoImpuesto === 'iva' ? 'IVA 19%' : 'INC 8%'}):
+                      Base Gravable ({ticket.datosFiscales.tipoImpuesto === 'ninguno' ? 'Sin impuesto' : ticket.datosFiscales.tipoImpuesto?.toUpperCase() + ' ' + ticket.datosFiscales.tarifa + '%'}):
                     </span>
                     <span>{formatCOP(ticket.datosFiscales.baseGravable)}</span>
                   </div>
                   {typeof ticket.datosFiscales.impuesto === 'number' && (
                     <div className="flex justify-between text-[10px] text-neutral-600">
                       <span>
-                        Impuesto liquidado ({ticket.datosFiscales.tarifa ?? 8}%):
+                        Impuesto liquidado ({ticket.datosFiscales.tarifa ?? 0}%):
                       </span>
                       <span>+{formatCOP(ticket.datosFiscales.impuesto)}</span>
                     </div>
@@ -271,6 +280,18 @@ export function TicketVentaModal({ ticket, isOpen, onClose }: TicketVentaModalPr
                 <span>TOTAL:</span>
                 <span>{formatCOP(ticket.total)} COP</span>
               </div>
+              {typeof ticket.anticipoAplicado === 'number' && ticket.anticipoAplicado > 0 && (
+                <>
+                  <div className="flex justify-between">
+                    <span>Anticipo aplicado</span>
+                    <span>−{formatCOP(ticket.anticipoAplicado)}</span>
+                  </div>
+                  <div className="flex justify-between font-bold">
+                    <span>Saldo cobrado</span>
+                    <span>{formatCOP(ticket.total - ticket.anticipoAplicado)}</span>
+                  </div>
+                </>
+              )}
               {ticket.esPagoParcial && typeof ticket.saldoPendiente === 'number' && (
                 <div className="flex justify-between text-[11px] font-bold text-amber-900 bg-amber-100 rounded px-1.5 py-0.5">
                   <span>Saldo pendiente de la mesa:</span>

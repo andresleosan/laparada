@@ -1,3 +1,5 @@
+import { httpsCallable } from 'firebase/functions';
+import { appCheckConfigured, functions } from './firebase';
 import { requireTenantId } from '@/security/tenantScope';
 import type { RondaComanda } from '@/types/mesa';
 import type {
@@ -8,9 +10,7 @@ import type {
 import { getMotivoLlamadoMeta, validarAutopedidoMesa } from '@/utils/menuMesaUtils';
 import { crearNotificacion } from './notificacionesService';
 import {
-  abrirCuentaMesa,
   actualizarLlamadoMesa,
-  agregarRondaACuenta,
   solicitarPrecierreMesa,
 } from './mesasService';
 
@@ -135,10 +135,9 @@ export async function solicitarPrecuentaDesdeMesa(
  * Procesa y envía un autopedido directo del comensal a la comanda de la mesa y KDS
  */
 export async function enviarAutopedidoMesa(
-  input: AutopedidoMesaInput
+  input: AutopedidoMesaInput & { idempotencyKey: string }
 ): Promise<RondaComanda> {
   const tenantId = requireTenantId(input.negocioId);
-  const ahoraIso = new Date().toISOString();
 
   // Validar ítems
   const validacion = validarAutopedidoMesa(input.items);
@@ -146,62 +145,19 @@ export async function enviarAutopedidoMesa(
     throw new Error(validacion.error || 'Ítems de pedido no válidos.');
   }
 
-  let cuentaId = input.cuentaId?.trim();
-
-  // Si la mesa no tiene cuenta abierta, abrirla automáticamente
-  if (!cuentaId) {
-    cuentaId = await abrirCuentaMesa(tenantId, {
-      mesaId: input.mesaId,
-      comensales: 1,
-      clienteNombre: input.clienteNombre?.trim() || 'Comensal QR',
-      notas: input.notas?.trim() || 'Apertura por Autopedido Digital',
-    });
-  }
-
-  // Agregar la ronda con envío automático a KDS de Cocina
-  const nuevaRonda = await agregarRondaACuenta(tenantId, cuentaId, {
-    items: input.items,
-    notas: input.notas?.trim() ? `Autopedido: ${input.notas.trim()}` : 'Autopedido desde Menú QR en Mesa',
-    enviarAKDS: true,
-  });
-
-  // Notificación operativa para Cocina y Salón
-  const cantTotal = input.items.reduce((acc, it) => acc + (Number(it.cantidad) || 0), 0);
-  const notifId = await crearNotificacion(tenantId, {
-    modulo: 'salon',
-    tipo: 'autopedido_mesa',
-    titulo: `Mesa ${input.mesaNumero} · Nuevo Autopedido Digital`,
-    mensaje: `Ronda ${nuevaRonda.numero}: ${cantTotal} platos/bebidas enviados directamente a cocina`,
-    urgencia: 'alta',
-    enlace: '/cocina',
-    metadata: {
-      mesaId: input.mesaId,
-      mesaNumero: input.mesaNumero,
-      mesaNombre: input.mesaNombre,
-      cuentaId,
-      rondaNumero: nuevaRonda.numero,
-      itemsCount: cantTotal,
-      totalRonda: nuevaRonda.total,
-      clienteNombre: input.clienteNombre?.trim() || '',
-      origen: 'qr_mesa',
-      horaSolicitud: ahoraIso,
-    },
-    origen: 'automatico',
-    creadaPor: input.clienteNombre?.trim() || `Comensal Mesa ${input.mesaNumero}`,
-  });
-
-  try {
-    await actualizarLlamadoMesa(tenantId, input.mesaId, {
-      id: notifId,
-      tipo: 'autopedido',
-      motivo: `Nuevo Autopedido (Ronda ${nuevaRonda.numero})`,
-      hora: ahoraIso,
-      clienteNombre: input.clienteNombre?.trim(),
-      atendido: false,
-    });
-  } catch (err) {
-    console.warn('No se pudo actualizar aviso de autopedido en mesa:', err);
-  }
-
-  return nuevaRonda;
+  if (!functions || !appCheckConfigured) throw new Error('No se pudo verificar este navegador.');
+  const request = {
+    negocioId: tenantId, mesaId: input.mesaId, idempotencyKey: input.idempotencyKey,
+    items: input.items.map(({ tipo, referenciaId, cantidad, eleccionesCombo }) => ({
+      tipo, referenciaId, cantidad,
+      ...(eleccionesCombo?.length && { elecciones: eleccionesCombo.map(({ grupoId, opcionId }) => ({ grupoId, opcionId })) }),
+    })),
+    montoConfirmadoCOP: input.items.reduce((s, item) => s + item.subtotal, 0),
+    ...(input.clienteNombre?.trim() && { clienteNombre: input.clienteNombre.trim() }),
+    ...(input.notas?.trim() && { notas: input.notas.trim() }),
+  };
+  const enviar = httpsCallable<typeof request, RondaComanda>(
+    functions, 'crearRondaMesaPublica', { limitedUseAppCheckTokens: true, timeout: 30000 }
+  );
+  return (await enviar(request)).data;
 }

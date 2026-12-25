@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const firestoreMocks = vi.hoisted(() => ({
+  emitir: vi.fn(),
   doc: vi.fn((_db, _col, id) => ({ id })),
   collection: vi.fn(() => ({})),
   getDoc: vi.fn(),
@@ -31,7 +32,8 @@ vi.mock('firebase/firestore', () => ({
   },
 }));
 
-vi.mock('@/services/firebase', () => ({ db: {} }));
+vi.mock('firebase/functions', () => ({ httpsCallable: () => firestoreMocks.emitir }));
+vi.mock('@/services/firebase', () => ({ db: {}, functions: {}, appCheckConfigured: true }));
 
 import {
   asignarSiguienteConsecutivoPos,
@@ -66,6 +68,20 @@ describe('facturacionService', () => {
       expect(config.nit).toBe('900.123.456');
     });
 
+    it('no reutiliza los datos de demostración de configuraciones anteriores', async () => {
+      firestoreMocks.getDoc.mockResolvedValueOnce({
+        exists: () => true, data: () => ({
+          negocioId: 'laparada', habilitado: true, razonSocial: 'Datos de muestra',
+          nit: '901.845.123', resolucion: { numeroResolucion: '18764089123456' },
+        }),
+      });
+      const config = await getConfiguracionFiscal('laparada');
+      expect(config.habilitado).toBe(false);
+      expect(config.nit).toBe('');
+      expect(config.razonSocial).toBe('');
+      expect(config.resolucion.numeroResolucion).toBe('');
+    });
+
     it('retorna configuración por defecto si el documento no existe', async () => {
       firestoreMocks.getDoc.mockResolvedValueOnce({
         exists: () => false,
@@ -73,12 +89,29 @@ describe('facturacionService', () => {
 
       const config = await getConfiguracionFiscal('laparada');
       expect(config.negocioId).toBe('laparada');
-      expect(config.habilitado).toBe(true);
-      expect(config.tarifaDefault.porcentaje).toBe(8);
+      expect(config.habilitado).toBe(false);
+      expect(config.tarifaDefault.porcentaje).toBe(0);
     });
   });
 
   describe('guardarConfiguracionFiscal', () => {
+    it('impide que un formulario antiguo retroceda el contador fiscal', async () => {
+      const set = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce((_db, cb) => cb({
+        get: vi.fn(async () => ({
+          data: () => ({ resolucion: { prefijo: 'QA', numeroResolucion: '123', consecutivoActual: 4 } }),
+        })),
+        set,
+      }));
+      await expect(guardarConfiguracionFiscal('laparada', {
+        resolucion: {
+          prefijo: 'QA', numeroResolucion: '123', consecutivoActual: 3,
+          rangoInicial: 1, rangoFinal: 10, fechaExpedicion: '2026-01-01', fechaVencimiento: '2027-01-01',
+        },
+      })).rejects.toThrow(/Ya se usó ese rango/);
+      expect(set).not.toHaveBeenCalled();
+    });
+
     it('guarda configuración fusionando datos con tenantId obligatorio', async () => {
       firestoreMocks.setDoc.mockResolvedValueOnce(undefined);
 
@@ -100,30 +133,14 @@ describe('facturacionService', () => {
   });
 
   describe('asignarSiguienteConsecutivoPos', () => {
-    it('asigna y avanza el consecutivo atómicamente', async () => {
-      firestoreMocks.runTransaction.mockImplementation(async (_db, callback) => {
-        const fakeTx = {
-          get: vi.fn().mockResolvedValue({
-            exists: () => true,
-            data: () => ({
-              negocioId: 'laparada',
-              resolucion: {
-                prefijo: 'POS',
-                consecutivoActual: 42,
-                rangoInicial: 1,
-                rangoFinal: 10000,
-                numeroResolucion: '18764000',
-              },
-            }),
-          }),
-          set: vi.fn(),
-        };
-        return await callback(fakeTx);
-      });
-
-      const res = await asignarSiguienteConsecutivoPos('laparada');
+    it('solicita el folio al servidor solo para la venta confirmada', async () => {
+      firestoreMocks.emitir.mockResolvedValueOnce({ data: { consecutivoFiscal: 'POS-00042' } });
+      const res = await asignarSiguienteConsecutivoPos('laparada', 'v1');
       expect(res.consecutivoFiscal).toBe('POS-00042');
-      expect(res.folioNumero).toBe(42);
+      expect(firestoreMocks.emitir).toHaveBeenCalledWith({ negocioId: 'laparada', ventaId: 'v1' });
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      await expect(asignarSiguienteConsecutivoPos('laparada', '')).rejects.toThrow();
+      expect(firestoreMocks.emitir).toHaveBeenCalledTimes(1);
     });
   });
 

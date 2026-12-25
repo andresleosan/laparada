@@ -80,7 +80,7 @@ export function ComprobanteZModal({
                 </p>
               )}
               <p className="text-[11px] text-neutral-600">
-                {configuracion.tipoDocumentoIdentidad}: {configuracion.nit}-{configuracion.dv || '0'}
+                {configuracion.tipoDocumentoIdentidad}: {configuracion.nit || 'Sin configurar'}{configuracion.dv && '-' + configuracion.dv}
               </p>
               <p className="text-[10px] text-neutral-600">{configuracion.responsabilidad}</p>
               <p className="text-[10px] text-neutral-600">

@@ -1,4 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
+import { esImporte, recaudoVenta } from './recaudo';
 import { requireTenantId } from '@/security/tenantScope';
 import { obtenerFechaIsoColombia } from '@/utils/tiqueterasUtils';
 
@@ -23,23 +24,6 @@ interface Documento {
 
 function texto(valor: unknown): string {
   return typeof valor === 'string' ? valor.trim() : '';
-}
-
-function esImporte(valor: unknown): valor is number {
-  return typeof valor === 'number' && Number.isSafeInteger(valor) && valor >= 0;
-}
-
-// Los bonos almacenan el valor completo de la venta y las tiqueteras solo el excedente.
-// El anticipo de un evento ya se cobró antes de facturar el saldo.
-function saldoVenta({ datos, id }: Documento): number {
-  const { total, montoBonoRedimido = 0, anticipoAplicado = 0, montoExcedentePagado } = datos;
-  if (esImporte(total) && esImporte(montoBonoRedimido) && esImporte(anticipoAplicado)) {
-    const saldo = total - montoBonoRedimido - anticipoAplicado;
-    if (saldo >= 0 && (montoExcedentePagado === undefined || montoExcedentePagado === saldo)) {
-      return saldo;
-    }
-  }
-  throw new Error(`Revisa los importes de la venta ${id} antes de conciliar.`);
 }
 
 function canalVenta(datos: Documento['datos']): CobroTransferencia['canal'] {
@@ -96,7 +80,7 @@ export function normalizarCobrosTransferencia(
     }
     const fecha = fechaFuente.toDate();
     if (fecha < desde || fecha >= hasta) return;
-    const monto = venta ? saldoVenta(doc) : datos.monto;
+    const monto = venta ? recaudoVenta(datos, id) : datos.monto;
     if (venta && monto === 0) return;
     if (!esImporte(monto) || monto === 0) {
       throw new Error(`Revisa el importe del abono ${id} antes de conciliar.`);

@@ -51,11 +51,11 @@ export function ResolucionDianCard({
                 <span
                   className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${colorBadge}`}
                 >
-                  {evaluacion.estado.replace(/_/g, ' ')}
+                  {resolucion.numeroResolucion ? evaluacion.estado.replace(/_/g, ' ') : 'Por configurar'}
                 </span>
               </div>
               <p className="text-xs text-neutral-400">
-                Formulario Oficial No. {resolucion.numeroResolucion}
+                {resolucion.numeroResolucion ? 'Resolución ' + resolucion.numeroResolucion : 'Registra el rango autorizado para numerar recibos.'}
               </p>
             </div>
           </div>
@@ -71,6 +71,7 @@ export function ResolucionDianCard({
           </Button>
         </div>
 
+        {resolucion.numeroResolucion && <>
         {/* Grilla de datos clave */}
         <div className="mt-5 grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/60 p-3.5">
@@ -87,10 +88,10 @@ export function ResolucionDianCard({
           <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/60 p-3.5">
             <span className="text-[11px] text-neutral-400 font-medium">Siguiente Consecutivo</span>
             <p className="mt-1 font-mono text-sm font-bold text-amber-400">
-              {formatearConsecutivoFiscal(resolucion.prefijo, resolucion.consecutivoActual)}
+              {evaluacion.foliosRestantes > 0 ? formatearConsecutivoFiscal(resolucion.prefijo, resolucion.consecutivoActual) : 'Sin folios'}
             </p>
             <span className="text-[10px] text-neutral-500">
-              Folio #{resolucion.consecutivoActual}
+              {evaluacion.foliosRestantes > 0 && 'Folio #' + resolucion.consecutivoActual}
             </span>
           </div>
 
@@ -133,9 +134,11 @@ export function ResolucionDianCard({
             />
           </div>
         </div>
+        </>}
       </div>
 
       <RenovarResolucionModal
+        key={String(modalOpen)}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         resolucionActual={resolucion}

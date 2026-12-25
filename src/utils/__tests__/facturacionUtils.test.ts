@@ -316,12 +316,13 @@ describe('facturacionUtils', () => {
       const cfg = getConfiguracionFiscalDefault('laparada', 'La Parada');
 
       expect(cfg.negocioId).toBe('laparada');
-      expect(cfg.habilitado).toBe(true);
-      expect(cfg.razonSocial).toContain('LA PARADA');
-      expect(cfg.regimenFiscal).toBe('responsable_inc');
-      expect(cfg.tarifaDefault.porcentaje).toBe(8);
-      expect(cfg.resolucion.prefijo).toBe('POS');
-      expect(cfg.resolucion.rangoFinal).toBe(10000);
+      expect(cfg.habilitado).toBe(false);
+      expect(cfg.nombreComercial).toContain('LA PARADA');
+      expect(cfg.razonSocial).toBe('');
+      expect(cfg.nit).toBe('');
+      expect(cfg.tarifaDefault.porcentaje).toBe(0);
+      expect(cfg.resolucion.numeroResolucion).toBe('');
+      expect(cfg.resolucion.rangoFinal).toBe(0);
     });
   });
 });

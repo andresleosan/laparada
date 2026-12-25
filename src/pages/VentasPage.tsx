@@ -308,6 +308,14 @@ export function VentasPage() {
   const handleAbrirTicket = (venta: Venta) => {
     const ticket: TicketVentaData = {
       ventaId: venta.id,
+      datosFiscales: venta.emisionFiscal,
+      anticipoAplicado: venta.anticipoAplicado,
+      bonoCodigo: venta.bonoCodigo,
+      montoBonoRedimido: venta.montoBonoRedimido,
+      montoExcedentePagado: venta.montoExcedentePagado,
+      tiqueteraCodigo: venta.tiqueteraCodigo,
+      creditosTiqueteraRedimidos: venta.creditosTiqueteraRedimidos,
+      creditosTiqueteraRestantes: venta.creditosTiqueteraRestantes,
       negocioNombre: negocioActual.nombre || 'La Parada',
       negocioSlug: negocioActual.slug,
       negocioDireccion: negocioActual.direccion,

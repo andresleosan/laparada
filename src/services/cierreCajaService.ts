@@ -21,6 +21,8 @@ import { registrarEventoAuditoriaSilencioso } from '@/services/auditoriaService'
 export interface DetalleCierre {
   ventasPos?: number;
   ventasWhatsapp?: number;
+  ventasEfectivo?: number;
+  ventasTransferencia?: number;
   ventasTandas?: number;
   ventasTandasEfectivo?: number;
   ventasTandasTransferencia?: number;
@@ -72,6 +74,8 @@ export async function crearCierreCaja(
       utilidadNeta,
       ventasPos: Math.max(0, Math.round(detalle?.ventasPos ?? 0)),
       ventasWhatsapp: Math.max(0, Math.round(detalle?.ventasWhatsapp ?? 0)),
+      ...(typeof detalle?.ventasEfectivo === 'number' ? { ventasEfectivo: detalle.ventasEfectivo } : {}),
+      ...(typeof detalle?.ventasTransferencia === 'number' ? { ventasTransferencia: detalle.ventasTransferencia } : {}),
       ...(typeof detalle?.ventasTandas === 'number'
         ? { ventasTandas: Math.max(0, Math.round(detalle.ventasTandas)) }
         : {}),

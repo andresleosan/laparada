@@ -510,10 +510,17 @@ const navigationGroups: AdminNavigationGroup[] = [
 
 const mobileAdminPrimaryPaths = ['/admin', '/pos', '/pedidos', '/productos'];
 const mobileCashierPrimaryPaths = ['/admin', '/pos', '/pedidos', '/domicilios'];
-const mobileDeliveryPrimaryPaths = ['/repartidor', '/domicilios', '/pedidos', '/admin'];
-const mobileCookPrimaryPaths = ['/cocina', '/pedidos', '/admin'];
+const mobileDeliveryPrimaryPaths = ['/repartidor'];
+const mobileCookPrimaryPaths = ['/cocina', '/recetario', '/bpm'];
+
+export function rutaOperativaPermitida(path: string, rol?: string) {
+  if (rol === 'cocinero') return ['/', '/cocina', '/recetario', '/bpm', '/tandas', '/mantenimiento'].includes(path);
+  if (rol === 'domiciliario') return ['/', '/repartidor'].includes(path);
+  return true;
+}
 
 function canSeeItem(item: AdminRouteMeta, access: AdminNavigationAccess) {
+  if (!rutaOperativaPermitida(item.path, access.isCook ? 'cocinero' : access.isDelivery ? 'domiciliario' : undefined)) return false;
   if (item.access === 'superadmin') return access.isSuperAdmin;
   if (item.access === 'admin') return access.isAdmin || access.isSuperAdmin;
   return true;

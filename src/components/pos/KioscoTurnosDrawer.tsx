@@ -9,11 +9,13 @@ import {
 } from 'lucide-react';
 import { StorefrontDialog } from '@/components/storefront/StorefrontDialog';
 import type { Domicilio, ItemVenta, MetodoPago } from '@/types';
+import { validarTransferenciaPos } from '@/hooks/useTransferenciaPos';
 import { formatCOP } from '@/utils/formatCOP';
 import { marcarPedidoKioscoPagado } from '@/services/kioscoService';
 import { createToast } from '@/components/ui/Toast';
 
 export interface KioscoTurnosDrawerProps {
+  transferenciaActiva?: boolean;
   pedidos: Domicilio[];
   negocioId: string;
   onClose: () => void;
@@ -21,6 +23,7 @@ export interface KioscoTurnosDrawerProps {
 }
 
 export function KioscoTurnosDrawer({
+  transferenciaActiva = false,
   pedidos,
   negocioId,
   onClose,
@@ -31,6 +34,7 @@ export function KioscoTurnosDrawer({
   const handleCobroRapido = async (pedido: Domicilio, metodo: MetodoPago) => {
     setProcesandoId(pedido.id);
     try {
+      await validarTransferenciaPos(negocioId, metodo, pedido.total);
       await marcarPedidoKioscoPagado(negocioId, pedido.id, metodo);
       createToast(
         `✓ Turno ${pedido.numeroTurno || '#' + pedido.id.slice(-4)} cobrado con éxito. ¡Enviado a preparación!`,
@@ -165,11 +169,11 @@ export function KioscoTurnosDrawer({
                   <button
                     type="button"
                     onClick={() => handleCobroRapido(ped, ped.metodoPago || 'efectivo')}
-                    disabled={procesandoId === ped.id}
+                    disabled={procesandoId === ped.id || (esTransferencia && !transferenciaActiva)}
                     className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-gold-400 px-4 py-2.5 text-xs font-black text-black hover:bg-gold-500 transition-colors disabled:opacity-50 min-h-[44px]"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>Cobrar Turno</span>
+                    <span>{esTransferencia && !transferenciaActiva ? 'Transferencia no disponible' : 'Cobrar Turno'}</span>
                   </button>
 
                   <button

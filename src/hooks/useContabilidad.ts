@@ -1,3 +1,6 @@
+import { createToast } from '@/components/ui/Toast';
+import { getAbonosCartera } from '@/services/recaudoService';
+import { recaudoVenta } from '@/utils/recaudo';
 // src/hooks/useContabilidad.ts
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -21,7 +24,7 @@ import type {
   SoftwareContableTarget,
   TipoPeriodoContable,
 } from '@/types/contabilidad';
-import type { CierreCaja, Gasto, Venta } from '@/types';
+import type { CierreCaja, Gasto, MovimientoCartera, Venta } from '@/types';
 import type { ConfiguracionFiscal } from '@/types/facturacion';
 import { getConfiguracionFiscal } from '@/services/facturacionService';
 import {
@@ -59,6 +62,7 @@ export function useContabilidad() {
   const [customRange, setCustomRange] = useState<{ inicio: Date; fin: Date } | undefined>(undefined);
 
   // Datos crudos
+  const [abonos, setAbonos] = useState<MovimientoCartera[]>([]);
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [gastos, setGastos] = useState<Gasto[]>([]);
   const [cierres, setCierres] = useState<CierreCaja[]>([]);
@@ -85,6 +89,9 @@ export function useContabilidad() {
     if (!negocioId) return;
 
     let mounted = true;
+    setConfiguracionFiscal(null);
+    setMapeoPuc(getMapeoPucDefault());
+    setConciliacionesCerradas([]);
     Promise.all([
       getConfiguracionFiscal(negocioId),
       getConfiguracionPuc(negocioId),
@@ -115,12 +122,16 @@ export function useContabilidad() {
       const gen = ++requestGenRef.current;
       setLoading(true);
       setError(null);
+      setAbonos([]);
+      setVentas([]);
+      setGastos([]);
+      setCierres([]);
 
       try {
         const tsInicio = Timestamp.fromDate(rango.inicio);
         const tsFin = Timestamp.fromDate(rango.fin);
 
-        const [ventasSnap, gastosSnap, cierresSnap] = await Promise.all([
+        const [ventasSnap, gastosSnap, cierresSnap, abonosList] = await Promise.all([
           getDocs(
             query(
               collection(db, 'ventas'),
@@ -148,6 +159,7 @@ export function useContabilidad() {
               orderBy('fecha', 'desc')
             )
           ),
+          getAbonosCartera(negocioId, rango.inicio, rango.fin),
         ]);
 
         if (gen !== requestGenRef.current) return;
@@ -167,6 +179,8 @@ export function useContabilidad() {
           id: d.id,
         })) as CierreCaja[];
 
+        ventasList.filter(v => v.estado !== 'anulada').forEach(v => recaudoVenta(v));
+        setAbonos(abonosList);
         setVentas(ventasList);
         setGastos(gastosList);
         setCierres(cierresList);
@@ -191,8 +205,8 @@ export function useContabilidad() {
 
   // Cálculos contables memoizados
   const libroFiscal: ConsolidadoLibroFiscal = useMemo(() => {
-    return generarLibroFiscalDiario(ventas, gastos, rangoPeriodo, configuracionFiscal);
-  }, [ventas, gastos, rangoPeriodo, configuracionFiscal]);
+    return generarLibroFiscalDiario(ventas, gastos, rangoPeriodo, configuracionFiscal, abonos);
+  }, [ventas, gastos, rangoPeriodo, configuracionFiscal, abonos]);
 
   const formulario310: LiquidacionFormulario310 = useMemo(() => {
     return calcularLiquidacionFormulario310(
@@ -204,12 +218,12 @@ export function useContabilidad() {
   }, [ventas, rangoPeriodo, bimestreSeleccionado, configuracionFiscal]);
 
   const conciliacion: ResumenConciliacionContable = useMemo(() => {
-    return calcularConciliacionVentasVsCaja(ventas, cierres, gastos, rangoPeriodo);
-  }, [ventas, cierres, gastos, rangoPeriodo]);
+    return calcularConciliacionVentasVsCaja(ventas, cierres, gastos, rangoPeriodo, abonos);
+  }, [ventas, cierres, gastos, rangoPeriodo, abonos]);
 
   const asientosContables: AsientoContableExportacion[] = useMemo(() => {
-    return generarAsientosContablesVentas(ventas, mapeoPuc, negocioActual.nombre);
-  }, [ventas, mapeoPuc, negocioActual.nombre]);
+    return generarAsientosContablesVentas(ventas, mapeoPuc, negocioActual.nombre, abonos);
+  }, [ventas, mapeoPuc, negocioActual.nombre, abonos]);
 
   // Acciones de control y periodo
   const cambiarPeriodo = (
@@ -249,14 +263,14 @@ export function useContabilidad() {
 
   // Disparadores de exportación
   const exportarLibroFiscal = () => {
-    const nit = configuracionFiscal?.nit || '222222222222';
+    const nit = configuracionFiscal?.nit || 'Sin configurar';
     const csv = exportarLibroFiscalCSV(libroFiscal, negocioActual.nombre, nit);
     const fechaArchivo = new Date().toISOString().slice(0, 10);
     descargarArchivoCsv(csv, `libro_fiscal_art616_${negocioId}_${fechaArchivo}.csv`);
   };
 
   const exportarFormulario310 = () => {
-    const nit = configuracionFiscal?.nit || '222222222222';
+    const nit = configuracionFiscal?.nit || 'Sin configurar';
     const csv = exportarFormulario310CSV(formulario310, negocioActual.nombre, nit);
     descargarArchivoCsv(
       csv,
@@ -271,6 +285,14 @@ export function useContabilidad() {
   };
 
   const exportarSoftware = (software: SoftwareContableTarget) => {
+    if (asientosContables.some(a => !a.cuentaContable)) {
+      createToast('Configura las cuentas PUC de anticipos y cartera antes de exportar.', 'error');
+      return;
+    }
+    if (asientosContables.reduce((saldo, a) => saldo + a.debito - a.credito, 0) !== 0) {
+      createToast('Los asientos no cuadran. Revisa la información de las ventas antes de exportar.', 'error');
+      return;
+    }
     const csv = exportarSoftwareContableCSV(asientosContables, software, negocioActual.nombre);
     const fechaArchivo = new Date().toISOString().slice(0, 10);
     descargarArchivoCsv(

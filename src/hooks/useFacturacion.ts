@@ -1,5 +1,6 @@
 // src/hooks/useFacturacion.ts
 import { useEffect, useMemo, useState } from 'react';
+import { createToast } from '@/components/ui/Toast';
 import { useNegocio } from '@/context/NegocioContext';
 import type {
   ComprobanteZ,
@@ -34,6 +35,8 @@ export function useFacturacion() {
   useEffect(() => {
     if (!negocioId) return;
     setLoading(true);
+    setConfiguracion(getConfiguracionFiscalDefault(negocioId, negocioActual.nombre));
+    setComprobantesZ([]);
 
     const unsubConfig = onConfiguracionFiscalChange(negocioId, (nuevaConfig) => {
       setConfiguracion(nuevaConfig);
@@ -48,7 +51,7 @@ export function useFacturacion() {
       unsubConfig();
       unsubCortes();
     };
-  }, [negocioId]);
+  }, [negocioId, negocioActual.nombre]);
 
   // Evaluación memoizada del semáforo fiscal
   const evaluacionResolucion: EvaluacionResolucionDian = useMemo(() => {
@@ -73,8 +76,15 @@ export function useFacturacion() {
     return await guardarComprobanteZ(negocioId, comprobante);
   };
 
-  const asignarConsecutivo = async () => {
-    return await asignarSiguienteConsecutivoPos(negocioId);
+  const asignarConsecutivo = async (ventaId: string) => {
+    if (!configuracion.habilitado || configuracion.negocioId !== negocioId) return undefined;
+    try {
+      return await asignarSiguienteConsecutivoPos(negocioId, ventaId);
+    } catch {
+      // No reintentar el cobro si la venta sí se confirmó.
+      createToast('Recibo provisional. Revisa la configuración o reintenta el folio desde Facturación.', 'error');
+      return undefined;
+    }
   };
 
   return {

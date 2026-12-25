@@ -24,6 +24,7 @@ import {
 import { formatCOP } from '@/utils/formatCOP';
 
 export interface ConvertirCotizacionModalProps {
+  transferenciaActiva?: boolean;
   cotizacion: CotizacionComercial | null;
   isOpen: boolean;
   productos: Producto[];
@@ -41,6 +42,7 @@ export interface ConvertirCotizacionModalProps {
 }
 
 export function ConvertirCotizacionModal({
+  transferenciaActiva = false,
   cotizacion,
   isOpen,
   productos,
@@ -51,7 +53,7 @@ export function ConvertirCotizacionModal({
   onConfirmarConversion,
 }: ConvertirCotizacionModalProps) {
   const titleId = `convertir-cot-${useId().replace(/:/g, '')}`;
-  const [metodoPagoSaldo, setMetodoPagoSaldo] = useState<MetodoPago>('transferencia');
+  const [metodoPagoSaldo, setMetodoPagoSaldo] = useState<MetodoPago>('efectivo');
   const [enviarAKDS, setEnviarAKDS] = useState(true);
   const [descontarInventario, setDescontarInventario] = useState(true);
   const [notasCocinaExtra, setNotasCocinaExtra] = useState('');
@@ -59,7 +61,7 @@ export function ConvertirCotizacionModal({
 
   useEffect(() => {
     if (!isOpen || !cotizacion) return;
-    setMetodoPagoSaldo(cotizacion.anticipoMetodo || 'transferencia');
+    setMetodoPagoSaldo('efectivo');
     setEnviarAKDS(true);
     setDescontarInventario(true);
     setNotasCocinaExtra('');
@@ -196,6 +198,7 @@ export function ConvertirCotizacionModal({
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={!transferenciaActiva}
                 aria-pressed={metodoPagoSaldo === 'transferencia'}
                 onClick={() => setMetodoPagoSaldo('transferencia')}
                 className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border text-xs font-bold ${
@@ -205,7 +208,7 @@ export function ConvertirCotizacionModal({
                 }`}
               >
                 <QrCode className="h-4 w-4" aria-hidden="true" />
-                <span>Transferencia</span>
+                <span>{transferenciaActiva ? 'Transferencia' : 'Transferencia no disponible'}</span>
               </button>
               <button
                 type="button"
@@ -323,7 +326,7 @@ export function ConvertirCotizacionModal({
             <button
               type="button"
               onClick={() => void handleConfirmar()}
-              disabled={procesando}
+              disabled={procesando || (cotizacion.saldoPendiente > 0 && metodoPagoSaldo === 'transferencia' && !transferenciaActiva)}
               className="inline-flex min-h-[46px] flex-[1.7] items-center justify-center gap-2 rounded-xl bg-gold-400 px-4 text-xs font-black text-black hover:bg-gold-500 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />

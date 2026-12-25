@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   CuentaMesa,
   EstadoMesa,
@@ -254,6 +254,7 @@ export function useMesas(negocioId: string): UseMesasResult {
     [negocioId]
   );
 
+  const rondaPendiente = useRef<{ huella: string; clave: string } | null>(null);
   const agregarRondaAction = useCallback(
     async (
       cuentaId: string,
@@ -265,7 +266,14 @@ export function useMesas(negocioId: string): UseMesasResult {
       }
     ): Promise<RondaComanda> => {
       try {
-        const ronda = await agregarRondaACuenta(negocioId, cuentaId, params);
+        const huella = JSON.stringify([negocioId, cuentaId, params]);
+        if (rondaPendiente.current?.huella !== huella) {
+          rondaPendiente.current = { huella, clave: crypto.randomUUID() };
+        }
+        const ronda = await agregarRondaACuenta(negocioId, cuentaId, {
+          ...params, idempotencyKey: rondaPendiente.current.clave,
+        });
+        rondaPendiente.current = null;
         createToast(
           params.enviarAKDS
             ? `🔥 ¡Ronda ${ronda.numero} despachada a cocina!`
@@ -314,7 +322,9 @@ export function useMesas(negocioId: string): UseMesasResult {
       negocioTelefono?: string;
     }): Promise<TicketVentaData> => {
       try {
-        const ticket = await cobrarYFinalizarMesa(negocioId, params);
+        const ticket = await cobrarYFinalizarMesa(negocioId, {
+          ...params, saldoConfirmado: cuentaActiva?.saldoPendiente ?? cuentaActiva?.total,
+        });
         createToast('¡Cuenta cobrada y mesa liberada!', 'success');
         setMesaSeleccionada(null);
         setCuentaActiva(null);
@@ -325,9 +335,10 @@ export function useMesas(negocioId: string): UseMesasResult {
         throw err;
       }
     },
-    [negocioId]
+    [negocioId, cuentaActiva]
   );
 
+  const abonoPendiente = useRef<{ huella: string; clave: string } | null>(null);
   const registrarPagoParcialAction = useCallback(
     async (params: {
       mesaId: string;
@@ -345,7 +356,13 @@ export function useMesas(negocioId: string): UseMesasResult {
       negocioTelefono?: string;
     }): Promise<{ ticket: TicketVentaData; estaSaldada: boolean; saldoRestante: number }> => {
       try {
-        const res = await registrarPagoParcialMesa(negocioId, params);
+        const huella = JSON.stringify([negocioId, params]);
+        if (abonoPendiente.current?.huella !== huella) abonoPendiente.current = { huella, clave: crypto.randomUUID() };
+        const res = await registrarPagoParcialMesa(negocioId, {
+          ...params, operacionId: abonoPendiente.current.clave,
+          saldoConfirmado: cuentaActiva?.saldoPendiente ?? cuentaActiva?.total,
+        });
+        abonoPendiente.current = null;
         if (res.estaSaldada) {
           createToast('¡Cuenta 100% saldada y mesa liberada!', 'success');
           setMesaSeleccionada(null);
@@ -360,7 +377,7 @@ export function useMesas(negocioId: string): UseMesasResult {
         throw err;
       }
     },
-    [negocioId]
+    [negocioId, cuentaActiva]
   );
 
   const cancelarCuentaAction = useCallback(

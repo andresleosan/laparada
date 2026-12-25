@@ -1,3 +1,5 @@
+import { descuentoWeb, type CuponWeb } from './cuponStorefront';
+import { resolverTarifaPorBarrio, type ConfiguracionZonasDomicilio } from './tarifaEnvio';
 import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -27,16 +29,41 @@ const ALLOWED_ORDER_KEYS = new Set([
   'notas',
   'metodoPago',
   'pagaCon',
+  'cupon',
+  'montoConfirmadoCOP',
 ]);
-const ALLOWED_ITEM_KEYS = new Set(['tipo', 'referenciaId', 'cantidad']);
+const ALLOWED_ITEM_KEYS = new Set(['tipo', 'referenciaId', 'cantidad', 'elecciones']);
 
 export type MetodoPagoOffline = 'efectivo' | 'transferencia';
 export type TipoItemPedido = 'producto' | 'combo';
+
+interface OpcionSolicitada {
+  grupoId: string;
+  opcionId: string;
+}
+
+interface GrupoPublico {
+  id: string;
+  nombre: string;
+  obligatorio?: boolean;
+  minSelecciones?: number;
+  maxSelecciones?: number;
+  opciones: { id: string; nombre: string; disponible?: boolean; productoId?: string }[];
+}
+
+interface EleccionValidada extends OpcionSolicitada {
+  grupoNombre: string;
+  opcionNombre: string;
+  productoId?: string;
+  cantidad: 1;
+  recargoCOP: 0;
+}
 
 export interface PublicOrderItemInput {
   tipo: TipoItemPedido;
   referenciaId: string;
   cantidad: number;
+  elecciones?: OpcionSolicitada[];
 }
 
 export interface PublicOrderInput {
@@ -50,10 +77,15 @@ export interface PublicOrderInput {
   notas?: string;
   metodoPago: MetodoPagoOffline;
   pagaCon?: number;
+  cupon?: { promocionId: string; codigo: string };
+  montoConfirmadoCOP?: number;
 }
 
 export interface CatalogItemData {
   nombre?: unknown;
+  categoria?: unknown;
+  esPersonalizable?: boolean;
+  gruposEleccion?: GrupoPublico[];
   negocioId?: unknown;
   disponible?: unknown;
   precio?: unknown;
@@ -69,6 +101,7 @@ export interface CalculatedOrderItem {
   cantidad: number;
   precioUnitario: number;
   subtotal: number;
+  eleccionesCombo?: EleccionValidada[];
 }
 
 export interface PublicOrderResult {
@@ -95,18 +128,18 @@ export class PublicOrderError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function assertOnlyKeys(value: Record<string, unknown>, allowed: Set<string>, label: string): void {
+export function assertOnlyKeys(value: Record<string, unknown>, allowed: Set<string>, label: string): void {
   const unknownKey = Object.keys(value).find((key) => !allowed.has(key));
   if (unknownKey) {
     throw new PublicOrderError('invalid-argument', `${label} contiene el campo no permitido ${unknownKey}`);
   }
 }
 
-function normalizeText(value: unknown, label: string, min: number, max: number): string {
+export function normalizeText(value: unknown, label: string, min: number, max: number): string {
   if (typeof value !== 'string') {
     throw new PublicOrderError('invalid-argument', `${label} debe ser texto`);
   }
@@ -129,12 +162,7 @@ function normalizePhone(value: unknown): string {
   return normalized;
 }
 
-export function parsePublicOrderInput(data: unknown): PublicOrderInput {
-  if (!isRecord(data)) {
-    throw new PublicOrderError('invalid-argument', 'El pedido debe ser un objeto');
-  }
-  assertOnlyKeys(data, ALLOWED_ORDER_KEYS, 'El pedido');
-
+export function parseOrderContents(data: Record<string, unknown>) {
   const negocioId = normalizeText(data.negocioId, 'negocioId', 2, 64).toLowerCase();
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(negocioId)) {
     throw new PublicOrderError('invalid-argument', 'negocioId no cumple el formato permitido');
@@ -181,8 +209,26 @@ export function parsePublicOrderInput(data: unknown): PublicOrderInput {
     seen.add(uniqueKey);
     totalQuantity += rawItem.cantidad as number;
 
+    let elecciones: OpcionSolicitada[] | undefined;
+    if (rawItem.elecciones !== undefined) {
+      if (rawItem.tipo !== 'combo' || !Array.isArray(rawItem.elecciones) || rawItem.elecciones.length > 30) {
+        throw new PublicOrderError('invalid-argument', 'Selección de combo inválida');
+      }
+      const elegidas = new Set<string>();
+      elecciones = rawItem.elecciones.map(eleccion => {
+        if (!isRecord(eleccion)) throw new PublicOrderError('invalid-argument', 'Elección inválida');
+        assertOnlyKeys(eleccion, new Set(['grupoId', 'opcionId']), 'Elección de combo');
+        const grupoId = normalizeText(eleccion.grupoId, 'grupoId', 1, 128);
+        const opcionId = normalizeText(eleccion.opcionId, 'opcionId', 1, 128);
+        const clave = JSON.stringify([grupoId, opcionId]);
+        if (elegidas.has(clave)) throw new PublicOrderError('invalid-argument', 'Opción duplicada');
+        elegidas.add(clave);
+        return { grupoId, opcionId };
+      });
+    }
     return {
       tipo: rawItem.tipo,
+      ...(elecciones && { elecciones }),
       referenciaId,
       cantidad: rawItem.cantidad as number,
     };
@@ -191,6 +237,16 @@ export function parsePublicOrderInput(data: unknown): PublicOrderInput {
   if (totalQuantity > MAX_TOTAL_ITEMS) {
     throw new PublicOrderError('invalid-argument', `El pedido supera ${MAX_TOTAL_ITEMS} unidades`);
   }
+  return { negocioId, items, idempotencyKey };
+}
+
+export function parsePublicOrderInput(data: unknown): PublicOrderInput {
+  if (!isRecord(data)) {
+    throw new PublicOrderError('invalid-argument', 'El pedido debe ser un objeto');
+  }
+  assertOnlyKeys(data, ALLOWED_ORDER_KEYS, 'El pedido');
+
+  const { negocioId, items, idempotencyKey } = parseOrderContents(data);
   if (data.metodoPago !== 'efectivo' && data.metodoPago !== 'transferencia') {
     throw new PublicOrderError('invalid-argument', 'metodoPago debe ser offline');
   }
@@ -202,6 +258,19 @@ export function parsePublicOrderInput(data: unknown): PublicOrderInput {
     pagaCon = data.pagaCon as number;
   }
 
+  let cupon: PublicOrderInput['cupon'];
+  if (data.cupon !== undefined) {
+    if (!isRecord(data.cupon)) throw new PublicOrderError('invalid-argument', 'Cupón inválido');
+    assertOnlyKeys(data.cupon, new Set(['promocionId', 'codigo']), 'cupon');
+    const promocionId = normalizeText(data.cupon.promocionId, 'promocionId', 1, 128);
+    if (!/^[A-Za-z0-9_-]+$/.test(promocionId)) throw new PublicOrderError('invalid-argument', 'Cupón inválido');
+    cupon = { promocionId, codigo: normalizeText(data.cupon.codigo, 'codigo', 1, 64).toUpperCase() };
+  }
+  const montoConfirmadoCOP = data.montoConfirmadoCOP;
+  if (montoConfirmadoCOP !== undefined && (typeof montoConfirmadoCOP !== 'number' ||
+    !Number.isSafeInteger(montoConfirmadoCOP) || montoConfirmadoCOP <= 0 || montoConfirmadoCOP > MAX_ORDER_TOTAL_COP)) {
+    throw new PublicOrderError('invalid-argument', 'Confirmación de importe inválida');
+  }
   const notas = data.notas === undefined || data.notas === ''
     ? undefined
     : normalizeText(data.notas, 'notas', 1, 300);
@@ -215,13 +284,45 @@ export function parsePublicOrderInput(data: unknown): PublicOrderInput {
     direccion: normalizeText(data.direccion, 'direccion', 5, 180),
     barrio: normalizeText(data.barrio, 'barrio', 2, 80),
     ...(notas && { notas }),
+    ...(cupon && { cupon }),
+    ...(typeof montoConfirmadoCOP === 'number' && { montoConfirmadoCOP }),
     metodoPago: data.metodoPago,
     ...(pagaCon !== undefined && { pagaCon }),
   };
 }
 
+function validarOpcionesCombo(item: CatalogItemData, solicitud: PublicOrderItemInput) {
+  const grupos = solicitud.tipo === 'combo' && item.esPersonalizable && Array.isArray(item.gruposEleccion)
+    ? item.gruposEleccion : [];
+  const solicitadas = solicitud.elecciones ?? [];
+  const validadas: EleccionValidada[] = [];
+  for (const grupo of grupos) {
+    const elegidas = solicitadas.filter(e => e.grupoId === grupo.id);
+    const minimo = Math.max(grupo.obligatorio ? 1 : 0, grupo.minSelecciones || 0);
+    const maximo = Math.max(minimo, grupo.maxSelecciones || 1);
+    if (elegidas.length < minimo || elegidas.length > maximo) {
+      throw new PublicOrderError('failed-precondition', 'Revisa las opciones del combo');
+    }
+    for (const elegida of elegidas) {
+      const opcion = grupo.opciones.find(o => o.id === elegida.opcionId);
+      if (!opcion || opcion.disponible === false) {
+        throw new PublicOrderError('failed-precondition', 'Opción de combo no disponible');
+      }
+      // En menú web y QR el precio publicado incluye las opciones habilitadas.
+      validadas.push({
+        grupoId: grupo.id, grupoNombre: grupo.nombre, opcionId: opcion.id, opcionNombre: opcion.nombre,
+        ...(opcion.productoId && { productoId: opcion.productoId }), cantidad: 1, recargoCOP: 0,
+      });
+    }
+  }
+  if (validadas.length !== solicitadas.length) {
+    throw new PublicOrderError('failed-precondition', 'El grupo de opciones no corresponde al combo');
+  }
+  return validadas;
+}
+
 export function calculateOrderItems(
-  input: PublicOrderInput,
+  input: Pick<PublicOrderInput, 'negocioId' | 'items' | 'cupon' | 'pagaCon'>,
   catalogByReference: ReadonlyMap<string, CatalogItemData>,
   nowMs: number = Date.now()
 ): { items: CalculatedOrderItem[]; total: number } {
@@ -257,8 +358,10 @@ export function calculateOrderItems(
     }
     total += subtotal;
 
+    const eleccionesCombo = validarOpcionesCombo(catalogItem, requested);
     return {
       tipo: requested.tipo,
+      ...(eleccionesCombo.length > 0 && { eleccionesCombo }),
       referenciaId: requested.referenciaId,
       nombre,
       cantidad: requested.cantidad,
@@ -270,7 +373,7 @@ export function calculateOrderItems(
   if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_ORDER_TOTAL_COP) {
     throw new PublicOrderError('failed-precondition', 'El total calculado está fuera del límite permitido');
   }
-  if (input.pagaCon !== undefined && input.pagaCon < total) {
+  if (!input.cupon && input.pagaCon !== undefined && input.pagaCon < total) {
     throw new PublicOrderError('failed-precondition', 'El monto indicado para efectivo es menor al total');
   }
 
@@ -307,6 +410,61 @@ function resultFromIdempotency(data: FirebaseFirestore.DocumentData, fingerprint
   };
 }
 
+export async function loadPublicCatalog(
+  db: Firestore, transaction: FirebaseFirestore.Transaction,
+  input: Pick<PublicOrderInput, 'negocioId' | 'items'>, nowMs: number
+) {
+  const tenantRef = db.collection('negocios').doc(input.negocioId);
+  const tenantSnapshot = await transaction.get(tenantRef);
+  if (input.negocioId !== DEFAULT_TENANT_ID && (!tenantSnapshot.exists || tenantSnapshot.data()?.estado !== 'activo')) {
+    throw new PublicOrderError('failed-precondition', 'El negocio no está habilitado');
+  }
+  if (input.negocioId === DEFAULT_TENANT_ID && tenantSnapshot.exists && tenantSnapshot.data()?.estado !== 'activo') {
+    throw new PublicOrderError('failed-precondition', 'El negocio no está habilitado');
+  }
+  if (tenantSnapshot.exists) {
+    const disponibilidad = evaluarDisponibilidadNegocio(
+      tenantSnapshot.data()?.configHorarios,
+      nowMs
+    );
+    if (!disponibilidad.disponible) {
+      throw new PublicOrderError('failed-precondition', disponibilidad.motivo);
+    }
+  }
+
+  const catalogRefs = input.items.map((item) =>
+    db.collection(item.tipo === 'producto' ? 'productos' : 'combos').doc(item.referenciaId)
+  );
+  const catalogSnapshots = await Promise.all(catalogRefs.map((ref) => transaction.get(ref)));
+  const catalog = new Map<string, CatalogItemData>();
+  catalogSnapshots.forEach((snapshot, index) => {
+    if (snapshot.exists) {
+      const requested = input.items[index];
+      catalog.set(`${requested.tipo}:${requested.referenciaId}`, snapshot.data() || {});
+    }
+  });
+
+  return { tenantRef, catalog, catalogRefs };
+}
+
+/** Una cuota compartida por canal web y QR. La clave no incluye IP sin procesar ni marca de tiempo. */
+export async function registrarIntentoPublico(db: Firestore, negocioId: string, clientKey: string, nowMs: number) {
+  const ref = db.collection('_limites_pedidos_publicos').doc(hash(negocioId + ':' + clientKey));
+  await db.runTransaction(async tx => {
+    const registro = (await tx.get(ref)).data();
+    const vigente = registro?.expiraEn instanceof Timestamp && registro.expiraEn.toMillis() > nowMs;
+    const count = vigente && Number.isSafeInteger(registro?.count) ? registro?.count : 0;
+    if (count >= RATE_LIMIT_MAX_ORDERS) {
+      throw new PublicOrderError('resource-exhausted', 'Demasiados pedidos; intenta más tarde');
+    }
+    tx.set(ref, {
+      negocioId, count: count + 1,
+      ventanaIniciaEn: vigente ? registro?.ventanaIniciaEn : Timestamp.fromMillis(nowMs),
+      expiraEn: vigente ? registro?.expiraEn : Timestamp.fromMillis(nowMs + RATE_LIMIT_WINDOW_MS),
+    });
+  });
+}
+
 export async function createPublicOrderInFirestore(
   db: Firestore,
   input: PublicOrderInput,
@@ -323,25 +481,7 @@ export async function createPublicOrderInFirestore(
     return resultFromIdempotency(existing.data() || {}, fingerprint);
   }
 
-  const windowStart = Math.floor(nowMs / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
-  const rateRef = db
-    .collection('_limites_pedidos_publicos')
-    .doc(`${clientKey}-${windowStart}`);
-
-  await db.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(rateRef);
-    const count = snapshot.exists && Number.isInteger(snapshot.data()?.count)
-      ? snapshot.data()!.count as number
-      : 0;
-    if (count >= RATE_LIMIT_MAX_ORDERS) {
-      throw new PublicOrderError('resource-exhausted', 'Demasiados pedidos; intenta más tarde');
-    }
-    transaction.set(rateRef, {
-      count: count + 1,
-      ventanaIniciaEn: Timestamp.fromMillis(windowStart),
-      expiraEn: Timestamp.fromMillis(windowStart + RATE_LIMIT_WINDOW_MS * 2),
-    });
-  });
+  await registrarIntentoPublico(db, input.negocioId, clientKey, nowMs);
 
   return db.runTransaction(async (transaction): Promise<PublicOrderResult> => {
     const idempotencySnapshot = await transaction.get(idempotencyRef);
@@ -349,37 +489,54 @@ export async function createPublicOrderInFirestore(
       return resultFromIdempotency(idempotencySnapshot.data() || {}, fingerprint);
     }
 
-    const tenantRef = db.collection('negocios').doc(input.negocioId);
-    const tenantSnapshot = await transaction.get(tenantRef);
-    if (input.negocioId !== DEFAULT_TENANT_ID && (!tenantSnapshot.exists || tenantSnapshot.data()?.estado !== 'activo')) {
-      throw new PublicOrderError('failed-precondition', 'El negocio no está habilitado');
-    }
-    if (input.negocioId === DEFAULT_TENANT_ID && tenantSnapshot.exists && tenantSnapshot.data()?.estado !== 'activo') {
-      throw new PublicOrderError('failed-precondition', 'El negocio no está habilitado');
-    }
-    if (tenantSnapshot.exists) {
-      const disponibilidad = evaluarDisponibilidadNegocio(
-        tenantSnapshot.data()?.configHorarios,
-        nowMs
-      );
-      if (!disponibilidad.disponible) {
-        throw new PublicOrderError('failed-precondition', disponibilidad.motivo);
-      }
-    }
-
-    const catalogRefs = input.items.map((item) =>
-      db.collection(item.tipo === 'producto' ? 'productos' : 'combos').doc(item.referenciaId)
-    );
-    const catalogSnapshots = await Promise.all(catalogRefs.map((ref) => transaction.get(ref)));
-    const catalog = new Map<string, CatalogItemData>();
-    catalogSnapshots.forEach((snapshot, index) => {
-      if (snapshot.exists) {
-        const requested = input.items[index];
-        catalog.set(`${requested.tipo}:${requested.referenciaId}`, snapshot.data() || {});
-      }
-    });
-
+    const { tenantRef, catalog, catalogRefs } = await loadPublicCatalog(db, transaction, input, nowMs);
     const calculated = calculateOrderItems(input, catalog, nowMs);
+    // Solo el servidor fija importes. La confirmación del comprador detecta cambios de catálogo,
+    // tarifa o vigencia entre la presentación del resumen y la confirmación.
+    if (input.metodoPago === 'transferencia') {
+      const cuentas = await transaction.get(tenantRef.collection('cuentas_transferencia')
+        .where('negocioId', '==', input.negocioId).where('activa', '==', true).limit(1));
+      if (cuentas.empty) throw new PublicOrderError('failed-precondition', 'Transferencia no disponible');
+    }
+    const zonas = await transaction.get(db.collection('configuraciones_zonas_domicilio').doc(input.negocioId));
+    let descuento = 0;
+    let promoRef: FirebaseFirestore.DocumentReference | undefined;
+    if (input.cupon) {
+      promoRef = db.collection('promociones').doc(input.cupon.promocionId);
+      const promo = (await transaction.get(promoRef)).data() as CuponWeb | undefined;
+      if (!promo || promo.negocioId !== input.negocioId) {
+        throw new PublicOrderError('failed-precondition', 'Cupón inválido');
+      }
+      const categorias = new Map<string, string>();
+      if (promo.categoriaIds?.length) {
+        const cats = await transaction.get(db.collection('categorias').where('negocioId', '==', input.negocioId));
+        cats.docs.forEach(c => categorias.set(String(c.get('nombre')).trim().toLowerCase(), c.id));
+      }
+      descuento = descuentoWeb(promo, input.negocioId, input.cupon.codigo, calculated.items.map(i => ({
+        ...i, categoriaId: categorias.get(String(catalog.get(i.tipo + ':' + i.referenciaId)?.categoria || '').trim().toLowerCase()),
+      })), nowMs);
+      if (!descuento) throw new PublicOrderError('failed-precondition', 'El cupón no es aplicable');
+    }
+
+    const neto = calculated.total - descuento;
+    const config = zonas.data() as ConfiguracionZonasDomicilio | undefined;
+    if (config && (config.negocioId !== input.negocioId || !Array.isArray(config.zonas) ||
+      !Number.isSafeInteger(config.tarifaPorDefecto) || config.tarifaPorDefecto < 0 ||
+      config.zonas.some(z => !Number.isSafeInteger(z.tarifaEnvio) || z.tarifaEnvio < 0))) {
+      throw new PublicOrderError('failed-precondition', 'Tarifario inválido');
+    }
+    const envio = config ? resolverTarifaPorBarrio(input.barrio, config, neto) : null;
+    if (envio && neto < envio.pedidoMinimo) throw new PublicOrderError('failed-precondition', 'Compra mínima de la zona no alcanzada');
+    const costoDomicilio = envio?.tarifaEnvio ?? 0;
+    const total = neto + costoDomicilio;
+    if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_ORDER_TOTAL_COP ||
+      ((input.montoConfirmadoCOP !== undefined || costoDomicilio || descuento) && input.montoConfirmadoCOP !== total)) {
+      throw new PublicOrderError('failed-precondition', 'El importe del pedido cambió. Revisa el resumen.');
+    }
+    if (input.pagaCon !== undefined && input.pagaCon < total) {
+      throw new PublicOrderError('failed-precondition', 'El monto indicado para efectivo es menor al total');
+    }
+    if (promoRef) transaction.update(promoRef, { usosActuales: FieldValue.increment(1) });
     const orderRef = db.collection('domicilios').doc();
     const codigo = `LP-${orderRef.id.slice(-8).toUpperCase()}`;
     const rastreoToken = generateTrackingToken();
@@ -406,9 +563,14 @@ export async function createPublicOrderInFirestore(
       ...(input.notas && { notas: input.notas }),
       items: calculated.items,
       subtotal: calculated.total,
-      costoDomicilio: 0,
-      descuento: 0,
-      total: calculated.total,
+      costoDomicilio,
+      costoEnvio: costoDomicilio,
+      envioPorConfirmar: !envio,
+      ...(envio && { tiempoEstimadoMin: envio.tiempoEstimadoMin }),
+      ...(envio?.zona && { zonaDomicilioNombre: envio.zona.nombre }),
+      descuento,
+      ...(input.cupon && { codigoCupon: input.cupon.codigo, promocionId: input.cupon.promocionId }),
+      total,
       metodoPago: input.metodoPago,
       tipoEntrega: 'domicilio',
       origen: 'web',
@@ -427,11 +589,11 @@ export async function createPublicOrderInFirestore(
       fingerprint,
       pedidoId: orderRef.id,
       codigo,
-      total: calculated.total,
+      total,
       rastreoToken,
       creadoEn: timestamp,
     });
 
-    return { codigo, total: calculated.total, reused: false, rastreoToken };
+    return { codigo, total, reused: false, rastreoToken };
   });
 }

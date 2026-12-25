@@ -9,6 +9,7 @@ export interface PublicOrderRequest {
     tipo: 'producto' | 'combo';
     referenciaId: string;
     cantidad: number;
+    elecciones?: Array<{ grupoId: string; opcionId: string }>;
   }>;
   clienteNombre: string;
   clienteTelefono: string;
@@ -17,6 +18,8 @@ export interface PublicOrderRequest {
   notas?: string;
   metodoPago: MetodoPago;
   pagaCon?: number;
+  montoConfirmadoCOP?: number;
+  cupon?: { promocionId: string; codigo: string };
 }
 
 export interface PublicOrderResponse {
@@ -39,6 +42,14 @@ export function getPublicOrderErrorMessage(error: unknown): string {
     'functions/internal': 'No fue posible crear el pedido. Intenta de nuevo.',
   };
   return messages[code] || 'No fue posible crear el pedido. Intenta de nuevo.';
+}
+
+export async function transferenciaDisponible(negocioId: string): Promise<boolean> {
+  if (!functions || !appCheckConfigured) return false;
+  const consulta = httpsCallable<{ negocioId: string }, { cuentaActiva: boolean }>(
+    functions, 'consultarTransferenciaPublica', { timeout: 10000 }
+  );
+  return (await consulta({ negocioId })).data.cuentaActiva === true;
 }
 
 export async function createPublicOrder(request: PublicOrderRequest): Promise<PublicOrderResponse> {

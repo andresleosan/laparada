@@ -58,6 +58,21 @@ service cloud.firestore {
         && isTenantMember(request.resource.data.negocioId);
     }
 
+    function accesoCaja() {
+      return isSuperAdmin() || get(userProfilePath()).data.rol in ['admin', 'cajero'];
+    }
+
+    // Una entrega solo da lugar a su propia venta en el mismo commit.
+    function ventaEntrega(id, data) {
+      return data.get('domicilioId', '') is string && data.get('domicilioId', '').matches('^[^/]{1,480}$')
+        && id == 'domicilio_' + data.domicilioId
+        && data.tipoEntrega == 'domicilio'
+        && getAfter(/databases/$(database)/documents/domicilios/$(data.domicilioId)).data.ventaId == id
+        && getAfter(/databases/$(database)/documents/domicilios/$(data.domicilioId)).data.estado == 'entregado'
+        && getAfter(/databases/$(database)/documents/domicilios/$(data.domicilioId)).data.negocioId == data.negocioId
+        && getAfter(/databases/$(database)/documents/domicilios/$(data.domicilioId)).data.total == data.total;
+    }
+
     function canReadTenantDocument() {
       return hasTenant(resource.data)
         && isTenantMember(resource.data.negocioId);
@@ -164,7 +179,11 @@ service cloud.firestore {
         || (
           negocioId == 'laparada'
           && isTenantAdmin(negocioId)
+          && request.resource.data.get('estado', 'activo') == 'activo'
+          && request.resource.data.get('id', negocioId) == negocioId
+          && request.resource.data.get('slug', 'la-parada') == 'la-parada'
           && request.resource.data.keys().hasOnly([
+            'id', 'slug', 'estado', 'creadoEn',
             'nombre', 'telefono', 'ciudad', 'direccion', 'logoUrl', 'actualizadoEn',
             'recibirResumenDiarioEmail', 'emailNotificacionesResumen', 'configHorarios'
           ])
@@ -221,30 +240,35 @@ service cloud.firestore {
         );
     }
 
+    function claveLocalPropia(id, prefijo, negocio) {
+      return isValidTenantId(negocio) && isTenantMember(negocio)
+        && id.matches(prefijo + '_' + negocio + '_[a-zA-Z0-9-]{1,128}');
+    }
+
+    function lecturaInicial(id, prefijo) {
+      return resource == null && isAuth()
+        && (isSuperAdmin() || claveLocalPropia(id, prefijo, get(userProfilePath()).data.negocioId));
+    }
+
     match /ventas/{ventaId} {
-      allow read: if canReadTenantDocument();
-      // La identidad canónica es ventaId; nunca se duplica como dato mutable.
+      allow get: if lecturaInicial(ventaId, 'pos');
+      allow read: if canReadTenantDocument() && accesoCaja();
+      // Solo asignarFolioPos reserva y sella el folio.
       allow create: if canCreateTenantDocument()
-        && !request.resource.data.keys().hasAny(['id']);
+        && (accesoCaja() || ventaEntrega(ventaId, request.resource.data))
+        && (request.resource.data.get('estado', '') != 'anulada' || canAdminCreateTenantDocument())
+        && !request.resource.data.keys().hasAny(['id','consecutivoFiscal','emisionFiscal']);
       allow update: if canAdminUpdateTenantDocument()
-        && !request.resource.data.keys().hasAny(['id']);
-      allow delete: if canAdminDeleteTenantDocument();
+        && !request.resource.data.keys().hasAny(['id'])
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['consecutivoFiscal','emisionFiscal']);
+      allow delete: if false;
     }
 
     match /domicilios/{domicilioId} {
-      // Los pedidos públicos entran exclusivamente por crearPedidoPublico (Admin SDK).
-      // Se conserva la creación directa para el POS interno y autopedidos a mesa en salón.
+      allow get: if lecturaInicial(domicilioId, 'dompos');
+      // Pedidos y comandas públicas se validan mediante funciones.
       allow read: if canReadTenantDocument();
-      allow create: if canCreateTenantDocument()
-        || (
-          hasTenant(request.resource.data)
-          && tenantIsActive(request.resource.data.negocioId)
-          && request.resource.data.origen == 'pos'
-          && request.resource.data.estado == 'pendiente'
-          && request.resource.data.total is number
-          && request.resource.data.total >= 0
-          && request.resource.data.keys().hasAll(['negocioId', 'items', 'total', 'estado'])
-        );
+      allow create: if canCreateTenantDocument();
       allow update: if canUpdateTenantDocument();
       allow delete: if canAdminDeleteTenantDocument();
     }
@@ -266,6 +290,7 @@ service cloud.firestore {
     }
 
     match /clientes/{clienteId} {
+      allow get: if lecturaInicial(clienteId, 'cli');
       allow read: if canReadTenantDocument();
       allow create: if canCreateTenantDocument();
       allow update: if canUpdateTenantDocument();
@@ -340,58 +365,23 @@ service cloud.firestore {
     }
 
     match /mesas/{mesaId} {
-      allow read: if canReadTenantDocument()
-        || tenantIsActive(resource.data.negocioId);
+      allow read: if canReadTenantDocument() || tenantIsActive(resource.data.negocioId);
       allow create: if canCreateTenantDocument();
       allow update: if canUpdateTenantDocument()
-        || (
-          hasTenant(resource.data)
-          && hasTenant(request.resource.data)
-          && request.resource.data.negocioId == resource.data.negocioId
-          && tenantIsActive(resource.data.negocioId)
-          && (
-            (
-              request.resource.data.estado in ['ocupada', 'por_cobrar']
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'negocioId', 'estado', 'cuentaActivaId', 'comensales',
-                'totalActual', 'apertura', 'llamadoPendiente', 'actualizadoEn'
-              ])
-            )
-            || (
-              request.resource.data.estado == resource.data.estado
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'negocioId', 'llamadoPendiente', 'actualizadoEn'
-              ])
-            )
-          )
-        );
+        || (hasTenant(resource.data) && tenantIsActive(resource.data.negocioId)
+          && (request.resource.data.estado == resource.data.estado
+            || (resource.data.estado == 'ocupada' && request.resource.data.estado == 'por_cobrar'))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','llamadoPendiente','actualizadoEn']));
       allow delete: if canAdminDeleteTenantDocument();
     }
 
     match /cuentas_mesas/{cuentaId} {
-      allow read: if canReadTenantDocument()
-        || tenantIsActive(resource.data.negocioId);
-      allow create: if canCreateTenantDocument()
-        || (
-          hasTenant(request.resource.data)
-          && tenantIsActive(request.resource.data.negocioId)
-          && request.resource.data.estado == 'abierta'
-          && request.resource.data.total == 0
-        );
+      allow read: if canReadTenantDocument() || tenantIsActive(resource.data.negocioId);
+      allow create: if canCreateTenantDocument();
       allow update: if canUpdateTenantDocument()
-        || (
-          hasTenant(resource.data)
-          && hasTenant(request.resource.data)
-          && request.resource.data.negocioId == resource.data.negocioId
-          && tenantIsActive(resource.data.negocioId)
-          && request.resource.data.estado in ['abierta', 'por_cobrar']
-          && request.resource.data.total is number
-          && resource.data.total is number
-          && request.resource.data.total >= resource.data.total
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'negocioId', 'rondas', 'items', 'total', 'estado', 'actualizadoEn'
-          ])
-        );
+        || (hasTenant(resource.data) && tenantIsActive(resource.data.negocioId)
+          && resource.data.estado == 'abierta' && request.resource.data.estado == 'por_cobrar'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','actualizadoEn']));
       allow delete: if canAdminDeleteTenantDocument();
     }
 
@@ -639,50 +629,51 @@ service cloud.firestore {
     }
 
     match /configuraciones_fiscales/{configId} {
-      allow read: if canReadTenantDocument();
-      allow create: if canAdminCreateTenantDocument();
-      allow update: if canAdminUpdateTenantDocument();
+      allow get: if resource == null && isTenantMember(configId) && accesoCaja();
+      allow read: if canReadTenantDocument() && accesoCaja() && configId == resource.data.negocioId;
+      allow create: if canAdminCreateTenantDocument() && configId == request.resource.data.negocioId;
+      allow update: if canAdminUpdateTenantDocument() && configId == request.resource.data.negocioId;
       allow delete: if canAdminDeleteTenantDocument();
     }
 
     match /comprobantes_z/{comprobanteId} {
-      allow read: if canReadTenantDocument();
+      allow read: if canReadTenantDocument() && accesoCaja();
       allow create: if canAdminCreateTenantDocument() || canCreateTenantDocument();
       allow update: if canAdminUpdateTenantDocument();
       allow delete: if canAdminDeleteTenantDocument();
     }
 
     match /conciliaciones_contables/{conciliacionId} {
-      allow read: if canReadTenantDocument();
+      allow read: if canReadTenantDocument() && accesoCaja();
       allow create: if canAdminCreateTenantDocument();
       allow update: if canAdminUpdateTenantDocument();
       allow delete: if canAdminDeleteTenantDocument();
     }
 
     match /configuraciones_puc/{docId} {
-      allow read: if canReadTenantDocument();
+      allow read: if canReadTenantDocument() && accesoCaja();
       allow create: if canAdminCreateTenantDocument();
       allow update: if canAdminUpdateTenantDocument();
       allow delete: if canAdminDeleteTenantDocument();
     }
 
     match /cierres_caja/{cierreId} {
-      allow read: if canReadTenantDocument();
+      allow read: if canReadTenantDocument() && accesoCaja();
       allow create: if canAdminCreateTenantDocument();
       allow update: if canAdminUpdateTenantDocument();
       allow delete: if canAdminDeleteTenantDocument();
     }
 
     match /cajas/{cajaId} {
-      allow read: if canReadTenantDocument();
-      allow create: if canCreateTenantDocument();
-      allow update: if canUpdateTenantDocument();
+      allow read: if canReadTenantDocument() && accesoCaja();
+      allow create: if canCreateTenantDocument() && accesoCaja();
+      allow update: if canUpdateTenantDocument() && accesoCaja();
       allow delete: if canAdminDeleteTenantDocument();
     }
 
     match /movimientos_caja/{movimientoId} {
-      allow read: if canReadTenantDocument();
-      allow create: if canCreateTenantDocument()
+      allow read: if canReadTenantDocument() && accesoCaja();
+      allow create: if canCreateTenantDocument() && accesoCaja()
         && !request.resource.data.keys().hasAny(['id'])
         && request.resource.data.tipo in ['ingreso_sencillo', 'sangria_caja_fuerte', 'egreso_caja_menor']
         && request.resource.data.monto is number
@@ -694,8 +685,8 @@ service cloud.firestore {
     }
 
     match /cortes_x/{corteId} {
-      allow read: if canReadTenantDocument();
-      allow create: if canCreateTenantDocument()
+      allow read: if canReadTenantDocument() && accesoCaja();
+      allow create: if canCreateTenantDocument() && accesoCaja()
         && !request.resource.data.keys().hasAny(['id'])
         && request.resource.data.efectivoEsperado is number
         && request.resource.data.efectivoEsperado >= 0

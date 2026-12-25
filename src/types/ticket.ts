@@ -36,6 +36,7 @@ export interface TicketVentaData {
   saldoCarteraResultante?: number;
   cupoDisponibleRestante?: number;
   fechaVencimientoCredito?: Date | string;
+  anticipoAplicado?: number;
   bonoCodigo?: string;
   montoBonoRedimido?: number;
   saldoBonoRestante?: number;

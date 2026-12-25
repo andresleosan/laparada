@@ -183,28 +183,6 @@ export interface ConvertirCotizacionInput {
   negocioSlug?: string;
   negocioDireccion?: string;
   negocioTelefono?: string;
-  datosFiscales?: {
-    consecutivoFiscal?: string;
-    baseGravable?: number;
-    valorImpuesto?: number;
-    tarifaImpuesto?: number;
-    tipoImpuesto?: 'inc' | 'iva' | 'ninguno';
-    resolucionDian?: string;
-    razonSocial?: string;
-    nombreComercial?: string;
-    nit?: string;
-    dv?: string;
-    regimen?: string;
-    responsabilidad?: string;
-    direccionFiscal?: string;
-    municipio?: string;
-    departamento?: string;
-    telefono?: string;
-    prefijo?: string;
-    rangoTexto?: string;
-    vigenciaTexto?: string;
-    leyenda?: string;
-  };
 }
 
 export interface ResultadoConversionCotizacion {

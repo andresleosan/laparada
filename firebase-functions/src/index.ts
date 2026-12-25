@@ -62,3 +62,7 @@ export {
   notificarSuscripcionEmail,
   verificarAlertasSuscripciones
 };
+
+export { asignarFolioPos } from './fiscal/asignarFolioPos';
+export { crearRondaMesaPublica } from './orders/crearRondaMesaPublica';
+export { consultarTransferenciaPublica } from './orders/consultarTransferenciaPublica';

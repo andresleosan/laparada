@@ -14,9 +14,11 @@ import type {
 import type { ConfiguracionFiscal } from '@/types/facturacion';
 import type { CierreCaja } from '@/types/cierreCaja';
 import type { Gasto } from '@/types';
-import type { Venta } from '@/types';
+import type { MovimientoCartera, Venta } from '@/types';
+import { esAbono, recaudoVenta } from './recaudo';
 import { calcularDesgloseFiscal, extraerNumeroConsecutivo } from './facturacionUtils';
 import { formatCOP } from './formatCOP';
+import { esGastoQueDescuentaCajaTurno } from './gastosUtils';
 
 /**
  * Retorna el mapeo predeterminado de cuentas PUC comercial para gastronomía en Colombia
@@ -30,6 +32,7 @@ export function getMapeoPucDefault(): MapeoPlanCuentasPUC {
     cuentaIvaPorPagar: '240801',
     cuentaDescuentosVentas: '417505',
     cuentaPropinasPorPagar: '233525',
+    cuentaAnticiposClientes: '',
     cuentaCuentasPorCobrar: '130505',
     cuentaGastosInsumos: '513505',
     centroCostosDefault: '001',
@@ -224,6 +227,22 @@ export function obtenerFechaIsoLocal(fecha: unknown): string | null {
   return `${y}-${m}-${day}`;
 }
 
+function abonosPorDia(movimientos: MovimientoCartera[], periodo: RangoFechaContable) {
+  const dias = new Map<string, { total: number; efectivo: number; transferencia: number }>();
+  for (const m of movimientos) {
+    if (!esAbono(m)) continue;
+    const hora = m.fecha instanceof Date ? m.fecha.getTime() : m.fecha.toMillis();
+    if (hora < periodo.inicio.getTime() || hora > periodo.fin.getTime()) continue;
+    const dia = obtenerFechaIsoLocal(m.fecha);
+    if (!dia) continue;
+    const importes = dias.get(dia) ?? { total: 0, efectivo: 0, transferencia: 0 };
+    // El abono reduce cartera y aumenta el recaudo, sin generar otra venta.
+    importes[m.metodoPago] += m.monto;
+    dias.set(dia, importes);
+  }
+  return dias;
+}
+
 /**
  * Genera el Libro Fiscal de Operaciones Diarias agrupado día a día (Art. 616 del E.T.)
  */
@@ -231,7 +250,8 @@ export function generarLibroFiscalDiario(
   ventas: Venta[],
   gastos: Gasto[],
   periodo: RangoFechaContable,
-  configuracionFiscal?: ConfiguracionFiscal | null
+  configuracionFiscal?: ConfiguracionFiscal | null,
+  abonos: MovimientoCartera[] = []
 ): ConsolidadoLibroFiscal {
   const inicioTime = periodo.inicio.getTime();
   const finTime = periodo.fin.getTime();
@@ -271,7 +291,9 @@ export function generarLibroFiscalDiario(
   }
 
   // Recolectar todos los días con operaciones
+  const cartera = abonosPorDia(abonos, periodo);
   const todosLosDias = new Set<string>([
+    ...cartera.keys(),
     ...mapaDiasVentas.keys(),
     ...mapaDiasGastos.keys(),
   ]);
@@ -293,8 +315,8 @@ export function generarLibroFiscalDiario(
     let totalVentasBrutas = 0;
     let totalDescuentos = 0;
     let propinasRecaudadas = 0;
-    let totalCobradoEfectivo = 0;
-    let totalCobradoTransferencia = 0;
+    let totalCobradoEfectivo = cartera.get(diaIso)?.efectivo ?? 0;
+    let totalCobradoTransferencia = cartera.get(diaIso)?.transferencia ?? 0;
 
     const numerosConsecutivos: number[] = [];
 
@@ -310,9 +332,9 @@ export function generarLibroFiscalDiario(
       const neto = Math.max(0, subtotal - desc);
 
       if (v.metodoPago === 'efectivo') {
-        totalCobradoEfectivo += v.total;
+        totalCobradoEfectivo += recaudoVenta(v);
       } else {
-        totalCobradoTransferencia += v.total;
+        totalCobradoTransferencia += recaudoVenta(v);
       }
 
       // Discriminación impositiva
@@ -345,10 +367,7 @@ export function generarLibroFiscalDiario(
           ingresosExcluidos += desglose.baseGravable;
         }
       } else {
-        // Fallback estándar en gastronomía colombiana: INC 8%
-        const desglose = calcularDesgloseFiscal(neto, 8, true, 'inc');
-        ingresosGravadosInc8 += desglose.baseGravable;
-        impuestoInc8 += desglose.valorImpuesto;
+        ingresosExcluidos += neto;
       }
 
       const numConsecutivo = extraerNumeroConsecutivo(v.consecutivoFiscal);
@@ -495,9 +514,7 @@ export function calcularLiquidacionFormulario310(
         ingresosExcluidos += desglose.baseGravable;
       }
     } else {
-      const desglose = calcularDesgloseFiscal(neto, 8, true, 'inc');
-      baseGravableInc8 += desglose.baseGravable;
-      impuestoInc8 += desglose.valorImpuesto;
+      ingresosExcluidos += neto;
     }
   }
 
@@ -614,7 +631,8 @@ export function calcularConciliacionVentasVsCaja(
   ventas: Venta[],
   cierres: CierreCaja[],
   gastos: Gasto[],
-  periodo: RangoFechaContable
+  periodo: RangoFechaContable,
+  abonos: MovimientoCartera[] = []
 ): ResumenConciliacionContable {
   const inicioTime = periodo.inicio.getTime();
   const finTime = periodo.fin.getTime();
@@ -639,7 +657,7 @@ export function calcularConciliacionVentasVsCaja(
   });
 
   // Agrupar ventas por día
-  const mapaVentas = new Map<string, { total: number; efectivo: number; transferencia: number }>();
+  const mapaVentas = abonosPorDia(abonos, periodo);
   for (const v of ventasPeriodo) {
     if (v.estado === 'anulada') continue;
     const iso = obtenerFechaIsoLocal(v.fecha);
@@ -647,9 +665,9 @@ export function calcularConciliacionVentasVsCaja(
     const actual = mapaVentas.get(iso) || { total: 0, efectivo: 0, transferencia: 0 };
     actual.total += v.total || 0;
     if (v.metodoPago === 'efectivo') {
-      actual.efectivo += v.total || 0;
+      actual.efectivo += recaudoVenta(v);
     } else {
-      actual.transferencia += v.total || 0;
+      actual.transferencia += recaudoVenta(v);
     }
     mapaVentas.set(iso, actual);
   }
@@ -658,7 +676,7 @@ export function calcularConciliacionVentasVsCaja(
   const mapaGastos = new Map<string, number>();
   for (const g of gastosPeriodo) {
     const iso = obtenerFechaIsoLocal(g.fecha);
-    if (!iso) continue;
+    if (!iso || !esGastoQueDescuentaCajaTurno(g)) continue;
     mapaGastos.set(iso, (mapaGastos.get(iso) || 0) + (g.monto || 0));
   }
 
@@ -667,7 +685,8 @@ export function calcularConciliacionVentasVsCaja(
   for (const c of cierresPeriodo) {
     const iso = obtenerFechaIsoLocal(c.fecha);
     if (!iso) continue;
-    mapaCierres.set(iso, c);
+    const previo = mapaCierres.get(iso);
+    if (!previo || c.fecha.toMillis() > previo.fecha.toMillis()) mapaCierres.set(iso, c);
   }
 
   const fechasTodas = new Set<string>([
@@ -742,8 +761,9 @@ export function calcularConciliacionVentasVsCaja(
     saludConciliacion = 'alerta';
   }
 
-  const pctEfectivo = totalVentasSistema > 0 ? Math.round((totalCobradoEfectivo / totalVentasSistema) * 100) : 0;
-  const pctTransferencia = totalVentasSistema > 0 ? 100 - pctEfectivo : 0;
+  const totalCobrado = totalCobradoEfectivo + totalCobradoTransferencia;
+  const pctEfectivo = totalCobrado > 0 ? Math.round((totalCobradoEfectivo / totalCobrado) * 100) : 0;
+  const pctTransferencia = totalCobrado > 0 ? 100 - pctEfectivo : 0;
 
   return {
     periodo,
@@ -769,7 +789,8 @@ export function calcularConciliacionVentasVsCaja(
 export function generarAsientosContablesVentas(
   ventas: Venta[],
   mapeo: MapeoPlanCuentasPUC,
-  nombreNegocio: string
+  nombreNegocio: string,
+  abonos: MovimientoCartera[] = []
 ): AsientoContableExportacion[] {
   const asientos: AsientoContableExportacion[] = [];
 
@@ -782,12 +803,10 @@ export function generarAsientosContablesVentas(
     const nombreTercero = v.clienteNombre?.trim() || 'CLIENTES VARIOS CONSUMIDOR FINAL';
     const centroCostos = mapeo.centroCostosDefault;
 
-    const subtotal = typeof v.subtotal === 'number' ? v.subtotal : v.total;
     const desc = typeof v.descuento === 'number' ? v.descuento : 0;
     const prop = typeof v.propina === 'number' ? v.propina : 0;
-    const netoProductos = Math.max(0, subtotal - desc);
-    // Garantiza que si la venta tiene propina, el recaudo total en caja/bancos la incluya
-    const totalCobrado = v.total >= netoProductos + prop ? v.total : netoProductos + prop;
+    const totalCobrado = recaudoVenta(v);
+    const aplicado = v.total - totalCobrado;
 
     // Base gravable e impuesto
     let baseGravable = 0;
@@ -799,15 +818,13 @@ export function generarAsientosContablesVentas(
       impuesto = v.valorImpuesto;
       esIva = v.tipoImpuesto === 'iva' || v.tarifaImpuesto === 19;
     } else {
-      const neto = Math.max(0, subtotal - desc);
-      const desglose = calcularDesgloseFiscal(neto, 8, true, 'inc');
-      baseGravable = desglose.baseGravable;
-      impuesto = desglose.valorImpuesto;
+      // Sin desglose emitido, no inventar impuestos para el asiento.
+      baseGravable = Math.max(0, v.total - prop);
     }
 
     // 1. DÉBITO A CAJA O BANCOS (Por el total cobrado al cliente)
     const esEfectivo = v.metodoPago === 'efectivo';
-    asientos.push({
+    if (totalCobrado > 0) asientos.push({
       fecha,
       tipoDocumento: 'RC',
       consecutivo,
@@ -820,6 +837,16 @@ export function generarAsientosContablesVentas(
       centroCostos,
       concepto: `Recaudo venta ${consecutivo} - ${nombreNegocio} (${v.metodoPago})`,
     });
+
+    if (aplicado > 0) {
+      asientos.push({
+        fecha, tipoDocumento: 'RC', consecutivo, nitTercero, nombreTercero, centroCostos,
+        cuentaContable: mapeo.cuentaAnticiposClientes || '',
+        nombreCuenta: 'Anticipos y bonos de clientes',
+        debito: aplicado, credito: 0,
+        concepto: 'Aplicación de anticipo o bono en venta ' + consecutivo,
+      });
+    }
 
     // 2. DÉBITO A DESCUENTOS EN VENTAS (Si hubo descuento concedido)
     if (desc > 0) {
@@ -874,7 +901,9 @@ export function generarAsientosContablesVentas(
     }
 
     // 5. CRÉDITO A PROPINAS POR PAGAR (Si hubo propina voluntaria)
-    if (prop > 0) {
+    // Algunos registros históricos guardan la propina fuera del total cobrado.
+    const propinaIncluida = Math.max(0, Math.min(prop, v.total - baseGravable - impuesto));
+    if (propinaIncluida > 0) {
       asientos.push({
         fecha,
         tipoDocumento: 'RC',
@@ -884,13 +913,32 @@ export function generarAsientosContablesVentas(
         cuentaContable: mapeo.cuentaPropinasPorPagar,
         nombreCuenta: 'Propinas por Distribuir al Personal',
         debito: 0,
-        credito: prop,
+        credito: propinaIncluida,
         centroCostos,
         concepto: `Propina voluntaria comensal venta ${consecutivo}`,
       });
     }
   }
 
+  for (const abono of abonos) {
+    if (!esAbono(abono)) continue;
+    const fecha = obtenerFechaIsoLocal(abono.fecha);
+    if (!fecha) continue;
+    const efectivo = abono.metodoPago === 'efectivo';
+    const datos = {
+      fecha, tipoDocumento: 'RC' as const, consecutivo: abono.codigoComprobante || abono.id,
+      nitTercero: mapeo.nitClienteGenerico, nombreTercero: abono.clienteNombre,
+      centroCostos: mapeo.centroCostosDefault, concepto: 'Abono a cartera ' + abono.cuentaCorrienteId,
+    };
+    asientos.push({
+      ...datos, cuentaContable: efectivo ? mapeo.cuentaCaja : mapeo.cuentaBancos,
+      nombreCuenta: efectivo ? 'Caja General' : 'Bancos / Cuentas Digitales',
+      debito: abono.monto, credito: 0,
+    }, {
+      ...datos, cuentaContable: mapeo.cuentaCuentasPorCobrar,
+      nombreCuenta: 'Cuentas por cobrar a clientes', debito: 0, credito: abono.monto,
+    });
+  }
   return asientos;
 }
 

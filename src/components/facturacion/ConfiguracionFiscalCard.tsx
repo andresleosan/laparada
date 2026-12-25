@@ -63,9 +63,21 @@ export function ConfiguracionFiscalCard({
       return;
     }
 
+    if (form.habilitado && (!/^\d{5,15}$/.test(form.nit.replace(/[.\s-]/g, '')) ||
+      form.nit.replace(/[.\s-]/g, '') === '901845123' || !/^\d$/.test(form.dv || '') ||
+      !form.direccionFiscal?.trim() || !form.municipio?.trim() || !form.responsabilidad?.trim() ||
+      !configuracion.resolucion.numeroResolucion)) {
+      createToast('Verifica la identidad, el dígito de verificación, el régimen, la dirección y la resolución.', 'error');
+      return;
+    }
+
     try {
       setGuardando(true);
-      await onGuardar(form);
+      // El contador cambia en el servidor mientras se edita el emisor.
+      const cambios: Partial<ConfiguracionFiscal> = { ...form };
+      delete cambios.resolucion;
+      delete cambios.id;
+      await onGuardar(cambios);
       createToast('Configuración fiscal actualizada exitosamente', 'success');
     } catch (err) {
       createToast(
@@ -173,7 +185,7 @@ export function ConfiguracionFiscalCard({
             <Input
               value={form.nit}
               onChange={(e) => setForm({ ...form, nit: e.target.value })}
-              placeholder="Ej: 901.845.123"
+              placeholder="Número sin dígito de verificación"
               required
             />
           </div>
@@ -315,7 +327,7 @@ export function ConfiguracionFiscalCard({
           <Input
             value={form.leyendaFiscal || ''}
             onChange={(e) => setForm({ ...form, leyendaFiscal: e.target.value })}
-            placeholder="Documento Equivalente Electrónico POS expedido conforme a resolución DIAN vigente"
+            placeholder="Leyenda opcional"
           />
         </div>
 
@@ -325,12 +337,12 @@ export function ConfiguracionFiscalCard({
             Previsualización del Encabezado en el Ticket POS:
           </span>
           <div className="mt-2 rounded-lg border border-neutral-800/80 bg-[#FBFBFA] p-3 text-center font-mono text-[11px] text-neutral-900 shadow-sm max-w-sm mx-auto">
-            <p className="font-bold text-xs uppercase">{form.razonSocial || 'NOMBRE EMPRESA'}</p>
+            <p className="font-bold text-xs uppercase">{form.razonSocial || 'Razón social pendiente'}</p>
             {form.nombreComercial && (
               <p className="text-[10px] text-neutral-600 font-sans">{form.nombreComercial}</p>
             )}
             <p className="text-[10px]">
-              {form.tipoDocumentoIdentidad}: {form.nit}-{form.dv || '0'}
+              {form.tipoDocumentoIdentidad}: {form.nit}{form.dv && '-' + form.dv}
             </p>
             <p className="text-[9px] text-neutral-600">{form.responsabilidad}</p>
             <p className="text-[10px]">
@@ -339,15 +351,7 @@ export function ConfiguracionFiscalCard({
             <p className="text-[10px]">Tel: {form.telefonoContacto}</p>
             <div className="my-1 border-b border-dashed border-neutral-400" />
             <p className="font-bold text-black text-[11px]">
-              DOC. EQUIVALENTE POS No. {form.resolucion.prefijo}-
-              {String(form.resolucion.consecutivoActual).padStart(5, '0')}
-            </p>
-            <p className="text-[9px] text-neutral-600">
-              Res. DIAN No. {form.resolucion.numeroResolucion}
-            </p>
-            <p className="text-[9px] text-neutral-600">
-              Prefijo {form.resolucion.prefijo} del {form.resolucion.rangoInicial} al{' '}
-              {form.resolucion.rangoFinal}
+              Vista previa sin folio
             </p>
           </div>
         </div>

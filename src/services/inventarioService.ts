@@ -1066,7 +1066,8 @@ export async function descontarStockInsumosPorVenta(
   negocioId: string,
   consumos: ConsumoInsumoCalculado[],
   referenciaOperativa: string,
-  externalTransaction?: Transaction
+  externalTransaction?: Transaction,
+  traza?: LoteVenta[]
 ): Promise<void> {
   if (!consumos || consumos.length === 0) return;
 
@@ -1079,12 +1080,12 @@ export async function descontarStockInsumosPorVenta(
   await Promise.all(
     insumoIdsUnicos.map(async (insId) => {
       try {
-        const lotes = await getLotesActivosPorInsumo(tenantId, insId);
+        const lotes = await getLotesActivosPorInsumo(tenantId, insId, Boolean(traza));
         if (lotes.length > 0) {
           lotesCandidatosPorInsumo.set(insId, lotes);
         }
-      } catch {
-        // Silencioso: no bloquear descuento de venta si falla consulta previa de lotes
+      } catch (error) {
+        if (traza) throw error;
       }
     })
   );
@@ -1107,9 +1108,13 @@ export async function descontarStockInsumosPorVenta(
       const insumoRef = doc(db, 'inventario', c.insumoId);
       const snap = await transaction.get(insumoRef);
       if (!snap.exists() || snap.data().negocioId !== tenantId) {
+        if (traza) throw new Error('No se encontró un insumo de la receta en este negocio.');
         continue;
       }
       const data = snap.data();
+      if (traza && (!Number.isFinite(data.stockActual) || data.stockActual < c.cantidadTotal)) {
+        throw new Error('Stock insuficiente de ' + (data.nombre || c.nombreSnapshot) + '. Verifica el inventario antes de reintentar.');
+      }
 
       const candidatos = lotesCandidatosPorInsumo.get(c.insumoId) || [];
       const lotesFrescos: LoteInventario[] = [];
@@ -1117,6 +1122,9 @@ export async function descontarStockInsumosPorVenta(
         if (!cand.id) continue;
         const loteRef = doc(db, COLECCION_LOTES_INVENTARIO, cand.id);
         const loteSnap = await transaction.get(loteRef);
+        if (traza && (!loteSnap.exists() || loteSnap.data().negocioId !== tenantId || loteSnap.data().insumoId !== c.insumoId)) {
+          throw new Error('El lote ya no corresponde al insumo solicitado.');
+        }
         if (loteSnap && loteSnap.exists() && loteSnap.data().negocioId === tenantId) {
           lotesFrescos.push({
             ...(loteSnap.data() as Omit<LoteInventario, 'id'>),
@@ -1160,6 +1168,7 @@ export async function descontarStockInsumosPorVenta(
             estado: asig.nuevoEstado,
             actualizadoEn: now,
           });
+          traza?.push({ insumoId: item.insumoId, loteId: asig.loteId, cantidad: asig.cantidadConsumida });
           lotesConsumidosPeps.push({
             loteId: asig.loteId,
             codigoLote: asig.codigoLote,
@@ -1213,7 +1222,8 @@ export async function revertirStockInsumosPorVenta(
   negocioId: string,
   consumos: ConsumoInsumoCalculado[],
   referenciaOperativa: string,
-  externalTransaction?: Transaction
+  externalTransaction?: Transaction,
+  lotesOriginales?: LoteVenta[]
 ): Promise<void> {
   const tenantId = requireTenantId(negocioId);
   if (!consumos || consumos.length === 0) return;
@@ -1234,6 +1244,7 @@ export async function revertirStockInsumosPorVenta(
       const insumoRef = doc(db, 'inventario', c.insumoId);
       const snap = await transaction.get(insumoRef);
       if (!snap.exists() || snap.data().negocioId !== tenantId) {
+        if (lotesOriginales) throw new Error('No se encontró el insumo a reintegrar.');
         continue;
       }
       const data = snap.data();
@@ -1244,6 +1255,23 @@ export async function revertirStockInsumosPorVenta(
         nombre: data.nombre || c.nombreSnapshot,
         consumoTotal: c.cantidadTotal,
       });
+    }
+
+    // Reintegrar en los mismos lotes descontados, aunque la receta haya cambiado.
+    const restauraciones = await Promise.all((lotesOriginales ?? []).map(async ({ loteId, insumoId, cantidad }) => {
+      const ref = doc(db, COLECCION_LOTES_INVENTARIO, loteId);
+      const snap = await transaction.get(ref);
+      const lote = snap.data();
+      if (!snap.exists() || !lote || lote.negocioId !== tenantId || lote.insumoId !== insumoId ||
+          !['activo', 'agotado'].includes(lote.estado) || !Number.isFinite(cantidad) || cantidad <= 0 ||
+          lote.cantidadConsumida < cantidad) {
+        throw new Error('No se puede reintegrar el lote original. Revisa el inventario.');
+      }
+      return { ref, cantidadDisponible: Number((lote.cantidadDisponible + cantidad).toFixed(4)),
+        cantidadConsumida: Number((lote.cantidadConsumida - cantidad).toFixed(4)) };
+    }));
+    for (const { ref, ...valores } of restauraciones) {
+      transaction.update(ref, { ...valores, estado: 'activo', actualizadoEn: now });
     }
 
     // 2. Escrituras: sumar stock y registrar entrada de ajuste/reversión
@@ -1298,7 +1326,8 @@ export async function registrarMermaPorAnulacionSinReversion(
     responsable?: string;
     ventaId?: string;
     notas?: string;
-  }
+  },
+  externalTransaction?: Transaction
 ): Promise<void> {
   const tenantId = requireTenantId(negocioId);
   if (!consumos || consumos.length === 0) return;
@@ -1313,7 +1342,7 @@ export async function registrarMermaPorAnulacionSinReversion(
     (opciones?.notas || '').trim() ||
     'Anulación de venta sin reintegro de stock (plato ya preparado)';
 
-  await runTransaction(db, async (transaction) => {
+  const registrar = async (transaction: Transaction) => {
     const now = Timestamp.now();
     const registros: Array<{
       insumoId: string;
@@ -1381,7 +1410,9 @@ export async function registrarMermaPorAnulacionSinReversion(
         ...(opciones?.ventaId ? { comandaMermaId: opciones.ventaId } : {}),
       } as Omit<EntradaInventario, 'id'>);
     }
-  });
+  };
+  if (externalTransaction) await registrar(externalTransaction);
+  else await runTransaction(db, registrar);
 }
 
 /**
@@ -1907,3 +1938,5 @@ export async function registrarProduccionLoteSubReceta(
 
   return resumenFinal;
 }
+
+export interface LoteVenta { insumoId: string; loteId: string; cantidad: number }

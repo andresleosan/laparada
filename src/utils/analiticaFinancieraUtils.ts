@@ -1,3 +1,5 @@
+import type { MovimientoCartera } from '@/types';
+import { esAbono, recaudoVenta } from './recaudo';
 // src/utils/analiticaFinancieraUtils.ts
 import type {
   Combo,
@@ -97,6 +99,7 @@ export function obtenerRangoFechaReporte(
 }
 
 export interface CalcularPLParams {
+  abonos?: MovimientoCartera[];
   ventas: Venta[];
   gastos: Gasto[];
   movimientosKardex: MovimientoKardex[];
@@ -172,14 +175,19 @@ export function calcularEstadoResultados(params: CalcularPLParams): EstadoResult
       canales.otros += totalVenta;
     }
 
+    const recaudado = recaudoVenta({ ...venta, total: totalVenta });
     // Clasificación por método de pago
     if (venta.metodoPago === 'efectivo') {
-      metodosPago.efectivo += totalVenta;
+      metodosPago.efectivo += recaudado;
     } else if (venta.metodoPago === 'transferencia') {
-      metodosPago.transferencia += totalVenta;
+      metodosPago.transferencia += recaudado;
     } else {
-      metodosPago.otros += totalVenta;
+      metodosPago.otros += recaudado;
     }
+  }
+
+  for (const abono of params.abonos ?? []) {
+    if (esAbono(abono)) metodosPago[abono.metodoPago] += abono.monto;
   }
 
   for (const venta of ventasAnuladas) {
@@ -440,10 +448,11 @@ export function generarReporteContablePLCSV(
   }
   lineas.push('');
 
+  const totalCobrado = pl.metodosPago.efectivo + pl.metodosPago.transferencia + pl.metodosPago.otros;
   // Desglose Métodos de Pago
   lineas.push('"MÉTODOS DE PAGO OFFLINE","MONTO (COP)","PARTICIPACIÓN"');
-  lineas.push(`"Efectivo",${pl.metodosPago.efectivo},${pl.ventasNetas > 0 ? ((pl.metodosPago.efectivo / pl.ventasNetas) * 100).toFixed(1) + '%' : '0.0%'}`);
-  lineas.push(`"Transferencia",${pl.metodosPago.transferencia},${pl.metodosPago.transferencia > 0 && pl.ventasNetas > 0 ? ((pl.metodosPago.transferencia / pl.ventasNetas) * 100).toFixed(1) + '%' : '0.0%'}`);
+  lineas.push(`"Efectivo",${pl.metodosPago.efectivo},${totalCobrado > 0 ? ((pl.metodosPago.efectivo / totalCobrado) * 100).toFixed(1) + '%' : '0.0%'}`);
+  lineas.push(`"Transferencia",${pl.metodosPago.transferencia},${totalCobrado > 0 ? ((pl.metodosPago.transferencia / totalCobrado) * 100).toFixed(1) + '%' : '0.0%'}`);
   lineas.push('');
 
   // 2. Costo de Ventas (CMV)

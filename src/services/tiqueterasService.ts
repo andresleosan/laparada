@@ -34,7 +34,6 @@ import type {
   TicketVentaData,
   TiqueteraDigital,
 } from '@/types';
-import type { DatosFiscalesTicket } from '@/types/facturacion';
 import {
   calcularFechaVencimientoTiquetera,
   calcularValorUnitarioComida,
@@ -900,14 +899,6 @@ export interface RegistrarVentaConTiqueteraParams {
   meseroNombre?: string;
   responsableNombre?: string;
   notas?: string;
-  datosFiscales?: DatosFiscalesTicket & {
-    consecutivoFiscal?: string;
-    baseGravable?: number;
-    valorImpuesto?: number;
-    tarifaImpuesto?: number;
-    tipoImpuesto?: 'inc' | 'iva' | 'ninguno';
-    resolucionDian?: string;
-  };
 }
 
 /**
@@ -1012,16 +1003,6 @@ export async function registrarVentaConTiqueteraAtomica(
       ...(params.mesaNombre ? { mesaNombre: params.mesaNombre } : {}),
       ...(params.meseroId ? { meseroId: params.meseroId } : {}),
       ...(params.meseroNombre ? { meseroNombre: params.meseroNombre } : {}),
-      ...(params.datosFiscales?.consecutivoFiscal
-        ? {
-            consecutivoFiscal: params.datosFiscales.consecutivoFiscal,
-            baseGravable: params.datosFiscales.baseGravable,
-            valorImpuesto: params.datosFiscales.valorImpuesto,
-            tarifaImpuesto: params.datosFiscales.tarifaImpuesto,
-            tipoImpuesto: params.datosFiscales.tipoImpuesto,
-            resolucionDian: params.datosFiscales.resolucionDian,
-          }
-        : {}),
     };
 
     if (domicilioRef) {

@@ -85,6 +85,9 @@ async function seedTenant(negocioId: string, uid: string, email: string) {
 
 async function seedDelivery(negocioId = 'tenantA') {
   await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'productos', 'producto-1'), {
+      negocioId, nombre: 'Producto de prueba', precio: 6000, disponible: true,
+    });
     await setDoc(doc(context.firestore(), 'domicilios', DELIVERY_ID), {
       negocioId,
       clienteNombre: 'Cliente Integración',
@@ -163,6 +166,10 @@ describe.runIf(EMULATOR_AVAILABLE)('finalización transaccional de domicilios', 
 
     expect(firstSaleId).toBe(SALE_ID);
     expect(retrySaleId).toBe(SALE_ID);
+    const clientes = await getDocs(query(collection(firestore, 'clientes'), where('negocioId', '==', 'tenantA')));
+    expect(clientes.docs.map(d => d.data().totalPedidos)).toEqual([1]);
+    const { getDomiciliosEntregados } = await import('../src/services/domiciliosService');
+    expect((await getDomiciliosEntregados('tenantA')).map(d => d.id)).toEqual([DELIVERY_ID]);
     expect(sales.docs.map((sale) => sale.id)).toEqual([SALE_ID]);
   });
 
@@ -246,4 +253,100 @@ describe.runIf(EMULATOR_AVAILABLE)('finalización transaccional de domicilios', 
       expect(salesSnapshot.empty).toBe(true);
     });
   });
+
+  it('al reintentar un domicilio POS genera una reserva por pedido y una venta por entrega', async () => {
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com');
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'productos', 'producto-1'), {
+        negocioId: 'tenantA', nombre: 'Producto de prueba', precio: 6000, disponible: true,
+        control86: { contadorActivo: true, porcionesDisponibles: 8, auto86AlLlegarACero: true },
+      });
+    });
+    const firestore = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
+    const finalizarDomicilio = await loadFinalizer(firestore);
+    const { crearDomicilioDesdePos, updateDomicilioEstado } = await import('../src/services/domiciliosService');
+    const crear = (monto: number) => crearDomicilioDesdePos(
+      'tenantA', [...ITEMS], monto, 'efectivo', 'Cliente', 'Prueba',
+      '3001234567', 'Calle 10 # 20-30', 'Centro', { operacionId: 'dom-123' }
+    );
+    const id = await crear(12000);
+    expect(await crear(12000)).toBe(id);
+    await expect(crear(13000)).rejects.toThrow(/otro pedido/);
+    await updateDomicilioEstado(id, 'en_preparacion', 'tenantA');
+    await updateDomicilioEstado(id, 'en_camino', 'tenantA');
+    const venta = await finalizarDomicilio(id, 'tenantA');
+    expect(await finalizarDomicilio(id, 'tenantA')).toBe(venta);
+    const articulo = await getDoc(doc(firestore, 'productos', 'producto-1'));
+    expect(articulo.data()?.control86.porcionesDisponibles).toBe(6);
+    const clientes = await getDocs(query(collection(firestore, 'clientes'), where('negocioId', '==', 'tenantA')));
+    expect(clientes.docs.map(d => d.data().totalPedidos)).toEqual([1]);
+  }, 15000);
+
+  async function mesaConRonda() {
+    await seedTenant('tenantA', 'admin-a', 'admin-a@example.com');
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const base = context.firestore();
+      await setDoc(doc(base, 'productos', 'producto-1'), {
+        negocioId: 'tenantA', nombre: 'Producto de prueba', precio: 6000, disponible: true,
+        control86: { contadorActivo: true, porcionesDisponibles: 8, auto86AlLlegarACero: true },
+      });
+      await setDoc(doc(base, 'mesas', 'm1'), { negocioId: 'tenantA', numero: 1, nombre: 'Mesa 1', estado: 'libre' });
+    });
+    const db = testEnv.authenticatedContext('admin-a', { email: 'admin-a@example.com' }).firestore();
+    await loadFinalizer(db);
+    const mesas = await import('../src/services/mesasService');
+    const abrir = () => mesas.abrirCuentaMesa('tenantA', { mesaId: 'm1', comensales: 2 });
+    const cuentaId = await abrir();
+    await expect(abrir()).rejects.toThrow(/ocupada/);
+    const agregar = () => mesas.agregarRondaACuenta('tenantA', cuentaId, {
+      items: [...ITEMS], enviarAKDS: true, idempotencyKey: 'ronda-123',
+    });
+    const ronda = await agregar();
+    expect((await agregar()).id).toBe(ronda.id);
+    const servicio = await import('../src/services/domiciliosService');
+    await servicio.updateDomicilioEstado(ronda.comandaId!, 'en_preparacion', 'tenantA');
+    await servicio.updateDomicilioEstado(ronda.comandaId!, 'en_camino', 'tenantA');
+    expect(await servicio.finalizarDomicilio(ronda.comandaId!, 'tenantA')).toBe('');
+    const contarVentas = async () => (await getDocs(query(
+      collection(db, 'ventas'), where('negocioId', '==', 'tenantA')
+    ))).size;
+    const porciones = async () => (await getDoc(doc(db, 'productos', 'producto-1'))).data()?.control86.porcionesDisponibles;
+    expect(await contarVentas()).toBe(0);
+    expect(await porciones()).toBe(8);
+    return { db, mesas, cuentaId, ronda, contarVentas, porciones };
+  }
+
+  it('dos cobros simultáneos sobre la misma mesa dejan una venta y descuentan porciones una vez', async () => {
+    const { db, mesas, cuentaId, ronda, contarVentas, porciones } = await mesaConRonda();
+    const cobrar = () => mesas.cobrarYFinalizarMesa('tenantA', {
+      mesaId: 'm1', cuentaId, metodoPago: 'efectivo', montoRecibido: 12000, saldoConfirmado: 12000,
+    });
+    await expect(mesas.cobrarYFinalizarMesa('tenantA', {
+      mesaId: 'm1', cuentaId, metodoPago: 'efectivo', saldoConfirmado: 6000,
+    })).rejects.toThrow(/saldo cambió/);
+    const [uno, dos] = await Promise.all([cobrar(), cobrar()]);
+    expect(uno.ventaId).toBe(dos.ventaId);
+    expect((await cobrar()).ventaId).toBe(uno.ventaId);
+    expect(await contarVentas()).toBe(1);
+    expect(await porciones()).toBe(6);
+    expect((await getDoc(doc(db, 'mesas', 'm1'))).data()?.estado).toBe('libre');
+    expect((await getDoc(doc(db, 'cuentas_mesas', cuentaId))).data()?.ventaId).toBe(uno.ventaId);
+    expect((await getDoc(doc(db, 'domicilios', ronda.comandaId!))).data()?.ventaId).toBe(uno.ventaId);
+  }, 20000);
+
+  it('dos abonos con reintentos descuentan los consumos una vez al saldar la mesa', async () => {
+    const { mesas, cuentaId, contarVentas, porciones } = await mesaConRonda();
+    const abonar = (operacionId: string, saldoConfirmado: number) => mesas.registrarPagoParcialMesa('tenantA', {
+      mesaId: 'm1', cuentaId, metodoPago: 'efectivo', operacionId, monto: 6000, saldoConfirmado,
+    });
+    const primerPago = await abonar('a', 12000);
+    expect(primerPago.saldoRestante).toBe(6000);
+    expect((await abonar('a', 12000)).ticket.ventaId).toBe(primerPago.ticket.ventaId);
+    expect(await porciones()).toBe(8);
+    await expect(abonar('b', 12000)).rejects.toThrow(/saldo/);
+    expect((await abonar('b', 6000)).estaSaldada).toBe(true);
+    expect((await abonar('b', 6000)).estaSaldada).toBe(true);
+    expect(await contarVentas()).toBe(2);
+    expect(await porciones()).toBe(6);
+  }, 20000);
 });

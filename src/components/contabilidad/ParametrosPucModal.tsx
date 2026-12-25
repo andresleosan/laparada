@@ -113,6 +113,18 @@ export function ParametrosPucModal({
               <span className="text-[10px] text-neutral-500 mt-0.5 block">Transferencias Nequi / Daviplata</span>
             </div>
 
+            <label className="text-neutral-300 font-semibold">
+              Cuentas por cobrar a clientes
+              <Input type="text" required value={formData.cuentaCuentasPorCobrar}
+                onChange={e => handleChange('cuentaCuentasPorCobrar', e.target.value)} />
+            </label>
+            <label className="text-neutral-300 font-semibold">
+              Anticipos y bonos de clientes
+              <Input type="text" value={formData.cuentaAnticiposClientes ?? ''}
+                placeholder="Cuenta definida por contabilidad"
+                onChange={e => handleChange('cuentaAnticiposClientes', e.target.value)} />
+            </label>
+
             {/* 414005 Ingresos */}
             <div>
               <label className="text-neutral-300 font-semibold block mb-1">

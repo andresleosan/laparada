@@ -9,6 +9,7 @@ import { descargarHistorialPosCsv } from '@/utils/facturacionUtils';
 interface HistorialDocumentosPosTableProps {
   ventas: Venta[];
   configuracion: ConfiguracionFiscal;
+  onEmitir?: (venta: Venta) => Promise<void>;
   onVerTicket?: (ticket: TicketVentaData) => void;
 }
 
@@ -16,7 +17,9 @@ export function HistorialDocumentosPosTable({
   ventas,
   configuracion,
   onVerTicket,
+  onEmitir,
 }: HistorialDocumentosPosTableProps) {
+  const [emitiendo, setEmitiendo] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'completadas' | 'anuladas'>('todos');
 
@@ -45,12 +48,15 @@ export function HistorialDocumentosPosTable({
     if (!onVerTicket) return;
 
     const fechaValida = v.fecha ? new Date(v.fecha.toMillis()) : new Date();
-    const subtotal = v.subtotal ?? v.total;
-    const baseGravable = v.baseGravable ?? Math.round(subtotal / 1.08);
-    const impuesto = v.valorImpuesto ?? subtotal - baseGravable;
-
     const ticketData: TicketVentaData = {
       ventaId: v.id,
+      anticipoAplicado: v.anticipoAplicado,
+      bonoCodigo: v.bonoCodigo,
+      montoBonoRedimido: v.montoBonoRedimido,
+      montoExcedentePagado: v.montoExcedentePagado,
+      tiqueteraCodigo: v.tiqueteraCodigo,
+      creditosTiqueteraRedimidos: v.creditosTiqueteraRedimidos,
+      creditosTiqueteraRestantes: v.creditosTiqueteraRestantes,
       negocioNombre: configuracion.nombreComercial || configuracion.razonSocial,
       negocioDireccion: configuracion.direccionFiscal,
       negocioTelefono: configuracion.telefonoContacto,
@@ -70,26 +76,7 @@ export function HistorialDocumentosPosTable({
       mesaNombre: v.mesaNombre,
       estado: v.estado,
       motivoAnulacion: v.motivoAnulacion,
-      datosFiscales: {
-        razonSocial: configuracion.razonSocial,
-        nombreComercial: configuracion.nombreComercial,
-        nit: configuracion.nit,
-        dv: configuracion.dv,
-        regimen: configuracion.regimenFiscal,
-        responsabilidad: configuracion.responsabilidad,
-        direccionFiscal: configuracion.direccionFiscal,
-        municipio: configuracion.municipio,
-        consecutivoFiscal: v.consecutivoFiscal || `#${v.id.slice(-6).toUpperCase()}`,
-        numeroResolucion: configuracion.resolucion.numeroResolucion,
-        prefijo: configuracion.resolucion.prefijo,
-        rangoTexto: `del ${configuracion.resolucion.rangoInicial} al ${configuracion.resolucion.rangoFinal}`,
-        vigenciaTexto: `hasta ${configuracion.resolucion.fechaVencimiento}`,
-        baseGravable,
-        impuesto,
-        tarifa: v.tarifaImpuesto || configuracion.tarifaDefault.porcentaje,
-        tipoImpuesto: v.tipoImpuesto || configuracion.tarifaDefault.tipo,
-        leyenda: configuracion.leyendaFiscal,
-      },
+      datosFiscales: v.emisionFiscal,
     };
 
     onVerTicket(ticketData);
@@ -100,10 +87,10 @@ export function HistorialDocumentosPosTable({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-4">
         <div>
           <h3 className="font-display text-lg font-bold text-white">
-            Documentos Equivalentes POS Emitidos
+            Historial de ventas POS
           </h3>
           <p className="text-xs text-neutral-400">
-            Registro cronológico oficial con consecutivo DIAN y discriminación de impuestos
+            Los recibos provisionales quedan pendientes de numeración.
           </p>
         </div>
 
@@ -160,7 +147,7 @@ export function HistorialDocumentosPosTable({
               <th className="px-4 py-3">Método / Canal</th>
               <th className="px-4 py-3 text-right">Base Gravable</th>
               <th className="px-4 py-3 text-right">Impuesto (INC/IVA)</th>
-              <th className="px-4 py-3 text-right">Total Cobrado</th>
+              <th className="px-4 py-3 text-right">Total venta</th>
               <th className="px-4 py-3 text-center">Estado</th>
               <th className="px-4 py-3 text-center">Acción</th>
             </tr>
@@ -175,9 +162,6 @@ export function HistorialDocumentosPosTable({
             ) : (
               ventasFiltradas.map((v) => {
                 const esAnulada = v.estado === 'anulada';
-                const subtotal = v.subtotal ?? v.total;
-                const base = v.baseGravable ?? Math.round(subtotal / 1.08);
-                const impuesto = v.valorImpuesto ?? subtotal - base;
                 const consecutivo = v.consecutivoFiscal || `#${v.id.slice(-6).toUpperCase()}`;
 
                 return (
@@ -198,10 +182,10 @@ export function HistorialDocumentosPosTable({
                       {v.metodoPago} • {v.tipoEntrega || 'mostrador'}
                     </td>
                     <td className="px-4 py-3 text-right text-neutral-300">
-                      {formatCOP(base)}
+                      {v.baseGravable == null ? '—' : formatCOP(v.baseGravable)}
                     </td>
                     <td className="px-4 py-3 text-right text-neutral-300">
-                      {formatCOP(impuesto)}
+                      {v.valorImpuesto == null ? '—' : formatCOP(v.valorImpuesto)}
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-white">
                       {formatCOP(v.total)}
@@ -214,10 +198,21 @@ export function HistorialDocumentosPosTable({
                             : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                         }`}
                       >
-                        {esAnulada ? 'Anulada' : 'Válida'}
+                        {esAnulada ? 'Anulada' : v.emisionFiscal ? 'Emitida' : 'Provisional'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
+                      {onEmitir && configuracion.habilitado && !v.consecutivoFiscal && !esAnulada && (
+                        <Button
+                          type="button" size="sm" disabled={emitiendo}
+                          onClick={async () => {
+                            setEmitiendo(true);
+                            try { await onEmitir(v); } finally { setEmitiendo(false); }
+                          }}
+                        >
+                          Emitir folio
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         variant="secondary"

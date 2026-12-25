@@ -4,12 +4,13 @@ import type {
   FiltrosDespachoDomicilios,
   InfoSlaDomicilio,
   KpisDespachoDomicilios,
-  ResolucionTarifaBarrio,
   ZonaDomicilio,
 } from '@/types';
 import { toValidAdminDate } from './adminAnalytics';
 import { descargarArchivoCsv } from './contabilidadUtils';
 import { buildGoogleMapsUrl, cleanPhoneNumber } from './deliveryNavigation';
+import { normalizarTextoGeografico } from '../../firebase-functions/src/orders/tarifaEnvio';
+export { resolverTarifaPorBarrio } from '../../firebase-functions/src/orders/tarifaEnvio';
 import { formatCOP } from './formatCOP';
 
 /**
@@ -96,15 +97,6 @@ export function getConfiguracionZonasDefault(negocioId: string): ConfiguracionZo
   };
 }
 
-function normalizarTextoGeografico(texto: string): string {
-  return (texto || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
 function normalizarTelefonoColombia(telefono: string): string {
   let limpio = cleanPhoneNumber(telefono);
   if (limpio.startsWith('0')) {
@@ -138,77 +130,7 @@ function parseFechaDomicilio(valor: unknown): Date | null {
   return null;
 }
 
-/**
- * Resuelve la zona, tarifa y tiempo estimado para un barrio dado.
- */
-export function resolverTarifaPorBarrio(
-  barrio: string,
-  config: ConfiguracionZonasDomicilio,
-  subtotalPedido?: number
-): ResolucionTarifaBarrio {
-  const consulta = normalizarTextoGeografico(barrio);
-  const zonasActivas = (config.zonas || []).filter((zona) => zona.activa);
 
-  let zonaEncontrada: ZonaDomicilio | null = null;
-
-  if (consulta) {
-    // 1. Coincidencia exacta por barrio o nombre de zona
-    zonaEncontrada =
-      zonasActivas.find((zona) => {
-        const nombreZona = normalizarTextoGeografico(zona.nombre);
-        if (nombreZona === consulta) return true;
-        return zona.barrios.some((b) => normalizarTextoGeografico(b) === consulta);
-      }) || null;
-
-    // 2. Coincidencia parcial segura (>= 3 caracteres)
-    if (!zonaEncontrada && consulta.length >= 3) {
-      zonaEncontrada =
-        zonasActivas.find((zona) => {
-          const nombreZona = normalizarTextoGeografico(zona.nombre);
-          if (nombreZona.includes(consulta) || consulta.includes(nombreZona)) return true;
-          return zona.barrios.some((b) => {
-            const bNorm = normalizarTextoGeografico(b);
-            return bNorm.includes(consulta) || (bNorm.length >= 3 && consulta.includes(bNorm));
-          });
-        }) || null;
-    }
-  }
-
-  const tarifaPorDefecto = Math.max(0, Math.round(Number(config.tarifaPorDefecto) || 0));
-  const tiempoPorDefecto = Math.max(
-    10,
-    Math.round(Number(config.tiempoEstimadoPorDefectoMin) || 30)
-  );
-
-  const tarifaZona = zonaEncontrada
-    ? Math.max(0, Math.round(Number(zonaEncontrada.tarifaEnvio) || 0))
-    : tarifaPorDefecto;
-
-  const tiempoEstimadoMin = zonaEncontrada
-    ? Math.max(10, Math.round(Number(zonaEncontrada.tiempoEstimadoMin) || tiempoPorDefecto))
-    : tiempoPorDefecto;
-
-  const pedidoMinimo = zonaEncontrada
-    ? Math.max(0, Math.round(Number(zonaEncontrada.pedidoMinimo) || 0))
-    : 0;
-
-  const montoEnvioGratis = Math.max(0, Math.round(Number(config.envioGratisDesdeMonto) || 0));
-  const esEnvioGratis =
-    montoEnvioGratis > 0 &&
-    typeof subtotalPedido === 'number' &&
-    Number.isFinite(subtotalPedido) &&
-    subtotalPedido >= montoEnvioGratis;
-
-  const tarifaBase = config.habilitarTarifaAutomatica ? tarifaZona : tarifaPorDefecto;
-
-  return {
-    zona: zonaEncontrada,
-    tarifaEnvio: esEnvioGratis ? 0 : tarifaBase,
-    tiempoEstimadoMin,
-    pedidoMinimo,
-    esEnvioGratis,
-  };
-}
 
 /**
  * Lista todos los barrios configurados en zonas activas para autocompletado en POS y storefront.

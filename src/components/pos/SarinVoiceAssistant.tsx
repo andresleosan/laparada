@@ -291,11 +291,21 @@ export const SarinVoiceAssistant: React.FC<SarinVoiceAssistantProps> = ({
       setLastResult(parsed);
 
       if (parsed.intent === 'registrar_venta_directa' && parsed.matchedItems.length > 0) {
-        const saleId = await onDirectSale(
-          parsed.matchedItems,
-          parsed.metodoPago || 'efectivo',
-          parsed.montoRecibido
-        );
+        let saleId;
+        try {
+          saleId = await onDirectSale(
+            parsed.matchedItems,
+            parsed.metodoPago || 'efectivo',
+            parsed.montoRecibido
+          );
+        } catch (error) {
+          setLastResult({ ...parsed, spokenResponse: error instanceof Error ? error.message : 'No se registró el cobro.' });
+          return;
+        }
+        if (!saleId) {
+          setLastResult({ ...parsed, spokenResponse: 'No se confirmó la venta.' });
+          return;
+        }
         pushCommandHistory(
           trimmed,
           parsed,
@@ -313,7 +323,12 @@ export const SarinVoiceAssistant: React.FC<SarinVoiceAssistantProps> = ({
       }
 
       if (parsed.intent === 'cobrar_carrito') {
-        await onCheckoutCurrentCart(parsed.metodoPago || 'efectivo', parsed.montoRecibido);
+        try {
+          await onCheckoutCurrentCart(parsed.metodoPago || 'efectivo', parsed.montoRecibido);
+        } catch (error) {
+          setLastResult({ ...parsed, spokenResponse: error instanceof Error ? error.message : 'No se registró el cobro.' });
+          return;
+        }
         pushCommandHistory(trimmed, parsed);
         speakSpanish(parsed.spokenResponse, voiceOutputEnabled);
         return;

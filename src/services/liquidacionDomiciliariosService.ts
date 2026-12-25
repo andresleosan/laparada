@@ -28,16 +28,16 @@ import {
 } from '@/utils/liquidacionDomiciliariosUtils';
 import { registrarEventoAuditoriaSilencioso } from '@/services/auditoriaService';
 import { crearAlertaSilenciosa } from '@/services/notificacionesService';
+import { obtenerFechaIsoColombia } from '@/utils/tiqueterasUtils';
+import { rangoColombia } from '@/utils/transferencias';
 import { formatCOP } from '@/utils/formatCOP';
 
 const COL_LIQUIDACIONES_DOMICILIARIOS = 'liquidaciones_domiciliarios';
 
 function rangoHoy(): { inicio: Date; fin: Date } {
-  const inicio = new Date();
-  inicio.setHours(0, 0, 0, 0);
-  const fin = new Date();
-  fin.setHours(23, 59, 59, 999);
-  return { inicio, fin };
+  const dia = obtenerFechaIsoColombia();
+  const { desde, hasta } = rangoColombia(dia, dia);
+  return { inicio: desde, fin: hasta };
 }
 
 function mapLiquidacionDoc(
@@ -63,7 +63,7 @@ export async function getLiquidacionesDomiciliariosHoy(
     collection(db, COL_LIQUIDACIONES_DOMICILIARIOS),
     where('negocioId', '==', tenantId),
     where('fechaEntregaBase', '>=', Timestamp.fromDate(inicio)),
-    where('fechaEntregaBase', '<=', Timestamp.fromDate(fin)),
+    where('fechaEntregaBase', '<', Timestamp.fromDate(fin)),
     orderBy('fechaEntregaBase', 'desc')
   );
 
@@ -88,7 +88,7 @@ export function suscribirLiquidacionesDomiciliariosHoy(
     collection(db, COL_LIQUIDACIONES_DOMICILIARIOS),
     where('negocioId', '==', tenantId),
     where('fechaEntregaBase', '>=', Timestamp.fromDate(inicio)),
-    where('fechaEntregaBase', '<=', Timestamp.fromDate(fin)),
+    where('fechaEntregaBase', '<', Timestamp.fromDate(fin)),
     orderBy('fechaEntregaBase', 'desc')
   );
 

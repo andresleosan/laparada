@@ -26,6 +26,7 @@ vi.mock('firebase/firestore', () => ({
   where: vi.fn(() => ({})),
 }));
 
+vi.mock('@/services/efectosVenta', () => ({ prepararEfectosVenta: vi.fn(async () => () => {}), prepararPorcionesVenta: vi.fn(async () => () => {}) }));
 vi.mock('../firebase', () => ({ db: {} }));
 vi.mock('@/services/clientesService', () => ({
   registrarCompraCliente: vi.fn(() => Promise.resolve()),
@@ -42,6 +43,7 @@ import {
   asignarRepartidorDomicilio,
   crearDomicilioDesdePos,
   despacharLoteDomicilios,
+  finalizarDomicilio,
   getConfiguracionZonasDomicilio,
   getDomiciliosActivos,
   getDomiciliosEntregados,
@@ -61,7 +63,7 @@ describe('lecturas y operaciones de domicilios', () => {
     await expect(getDomiciliosActivos('negocio-a')).rejects.toBe(failure);
   });
 
-  it('propaga el error al fallar la lectura de pedidos creados hoy ya entregados', async () => {
+  it('propaga el error al fallar la lectura de pedidos entregados hoy', async () => {
     const failure = new Error('Firestore no disponible');
     firestoreMocks.getDocs.mockRejectedValueOnce(failure);
 
@@ -140,11 +142,14 @@ describe('lecturas y operaciones de domicilios', () => {
   });
 
   it('crea domicilio desde POS generando rastreoToken y persistiendo datos de zona/envío', async () => {
-    firestoreMocks.addDoc.mockResolvedValueOnce({ id: 'dom-nuevo-123' });
+    const set = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce((_db, fn) => fn({
+      get: vi.fn().mockResolvedValue({ data: () => undefined }), set,
+    }));
 
     const id = await crearDomicilioDesdePos(
       'laparada',
-      [],
+      [{ tipo: 'producto', nombre: 'Hamburguesa', referenciaId: 'p1', cantidad: 1, precioUnitario: 28000, subtotal: 28000 }],
       32000,
       'efectivo',
       'Laura',
@@ -153,14 +158,15 @@ describe('lecturas y operaciones de domicilios', () => {
       'Av 0 #11-20',
       'Caobos',
       {
+        operacionId: 'dom-nuevo-123',
         costoEnvio: 4000,
         zonaDomicilioNombre: 'Cercana (Centro - Caobos)',
         tiempoEstimadoMin: 25,
       }
     );
 
-    expect(id).toBe('dom-nuevo-123');
-    expect(firestoreMocks.addDoc).toHaveBeenCalledWith(
+    expect(id).toBe('dompos_laparada_dom-nuevo-123');
+    expect(set).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         negocioId: 'laparada',
@@ -171,6 +177,20 @@ describe('lecturas y operaciones de domicilios', () => {
         rastreoToken: expect.stringMatching(/^[0-9a-f]{32}$/),
       })
     );
+  });
+
+  it('entregar una comanda de mesa en KDS no genera otra venta ni descuenta inventario', async () => {
+    const update = vi.fn();
+    const set = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce((_db, fn) => fn({
+      get: vi.fn().mockResolvedValue({
+        exists: () => true, id: 'qr',
+        data: () => ({ negocioId: 'laparada', tipoServicio: 'salon', mesaNumero: '3', estado: 'en_camino' }),
+      }), update, set,
+    }));
+    await expect(finalizarDomicilio('qr', 'laparada')).resolves.toBe('');
+    expect(update).toHaveBeenCalledWith({ id: 'qr' }, expect.objectContaining({ estado: 'entregado' }));
+    expect(set).not.toHaveBeenCalled();
   });
 
   it('registra enPreparacionEn y listoCocinaEn al avanzar el estado KDS', async () => {

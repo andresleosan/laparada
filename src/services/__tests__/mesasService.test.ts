@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const firestoreMocks = vi.hoisted(() => ({
   doc: vi.fn((...parts: unknown[]) => ({ id: String(parts[parts.length - 1]), path: parts.slice(1).join('/') })),
   addDoc: vi.fn(),
+  setDoc: vi.fn(),
   updateDoc: vi.fn(),
   deleteDoc: vi.fn(),
   getDoc: vi.fn(),
@@ -15,7 +16,11 @@ const firestoreMocks = vi.hoisted(() => ({
 
 vi.mock('firebase/firestore', () => ({
   collection: vi.fn((_db, name) => ({ id: name })),
-  doc: firestoreMocks.doc,
+  doc: (...parts: unknown[]) => parts.length > 1 ? firestoreMocks.doc(...parts) :
+    ({ id: (parts[0] as { id: string }).id === 'cuentas_mesas' ? 'cuenta_777' : 'comanda_kds_1' }),
+  runTransaction: vi.fn((_db, callback) => callback({
+    get: firestoreMocks.getDoc, set: firestoreMocks.setDoc, update: firestoreMocks.updateDoc,
+  })),
   addDoc: firestoreMocks.addDoc,
   updateDoc: firestoreMocks.updateDoc,
   deleteDoc: firestoreMocks.deleteDoc,
@@ -156,7 +161,7 @@ describe('mesasService', () => {
           negocioId: 'tenant_1',
         }),
       });
-      firestoreMocks.addDoc.mockResolvedValueOnce({ id: 'cuenta_777' });
+
 
       const cuentaId = await abrirCuentaMesa('tenant_1', {
         mesaId: 'm3',
@@ -166,8 +171,8 @@ describe('mesasService', () => {
       });
 
       expect(cuentaId).toBe('cuenta_777');
-      expect(firestoreMocks.addDoc).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'cuentas_mesas' }),
+      expect(firestoreMocks.setDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'cuenta_777' }),
         expect.objectContaining({
           mesaId: 'm3',
           mesaNumero: 3,
@@ -204,7 +209,9 @@ describe('mesasService', () => {
           total: 0,
         }),
       });
-      firestoreMocks.addDoc.mockResolvedValueOnce({ id: 'comanda_kds_1' });
+      firestoreMocks.getDoc.mockResolvedValueOnce({
+        data: () => ({ negocioId: 'tenant_1', estado: 'ocupada', cuentaActivaId: 'cuenta_777' }),
+      });
 
       const ronda = await agregarRondaACuenta('tenant_1', 'cuenta_777', {
         items: [
@@ -219,8 +226,8 @@ describe('mesasService', () => {
       expect(ronda.comandaId).toBe('comanda_kds_1');
 
       // Se guardó comanda en colección domicilios para KDS
-      expect(firestoreMocks.addDoc).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'domicilios' }),
+      expect(firestoreMocks.setDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'comanda_kds_1' }),
         expect.objectContaining({
           clienteNombre: 'Mesa 3 · Ronda 1',
           total: 24000,
@@ -241,8 +248,8 @@ describe('mesasService', () => {
   describe('solicitarPrecierreMesa', () => {
     it('cambia estado de mesa y cuenta a por_cobrar', async () => {
       firestoreMocks.getDoc
-        .mockResolvedValueOnce({ exists: () => true, data: () => ({ negocioId: 'tenant_1' }) })
-        .mockResolvedValueOnce({ exists: () => true, data: () => ({ negocioId: 'tenant_1' }) });
+        .mockResolvedValueOnce({ data: () => ({ negocioId: 'tenant_1', estado: 'ocupada', cuentaActivaId: 'cuenta_777' }) })
+        .mockResolvedValueOnce({ data: () => ({ negocioId: 'tenant_1', estado: 'abierta', mesaId: 'm3' }) });
 
       await solicitarPrecierreMesa('tenant_1', 'm3', 'cuenta_777');
 
@@ -256,11 +263,10 @@ describe('mesasService', () => {
   describe('cobrarYFinalizarMesa', () => {
     it('registra la venta, marca comanda en cocina, marca cuenta como cobrada y libera la mesa', async () => {
       firestoreMocks.getDoc
-        .mockResolvedValueOnce({ exists: () => true, data: () => ({ negocioId: 'tenant_1' }) })
+        .mockResolvedValueOnce({ data: () => ({ negocioId: 'tenant_1', estado: 'ocupada', cuentaActivaId: 'cuenta_777' }) })
         .mockResolvedValueOnce({
-          exists: () => true,
           data: () => ({
-            mesaId: 'm3',
+            mesaId: 'm3', estado: 'abierta', mesaNumero: 3,
             mesaNombre: 'Mesa 3',
             negocioId: 'tenant_1',
             rondas: [{ comandaId: 'comanda_kds_1' }],
@@ -269,7 +275,7 @@ describe('mesasService', () => {
             ],
             total: 40000,
           }),
-        });
+        }).mockResolvedValueOnce({ data: () => ({ negocioId: 'tenant_1' }) });
 
       const ticket = await cobrarYFinalizarMesa('tenant_1', {
         mesaId: 'm3',
@@ -289,7 +295,9 @@ describe('mesasService', () => {
         undefined,
         'mostrador',
         undefined,
-        undefined
+        undefined,
+        undefined,
+        expect.objectContaining({ operacionId: 'mesa-cuenta-u777', transaccion: expect.anything(), tipoServicio: 'salon' })
       );
 
       expect(ticket.ventaId).toBe('venta_mesa_123');
@@ -310,6 +318,9 @@ describe('mesasService', () => {
 
   describe('cancelarCuentaMesa', () => {
     it('marca la cuenta como cancelada y libera la mesa a libre', async () => {
+      firestoreMocks.getDoc
+        .mockResolvedValueOnce({ data: () => ({ negocioId: 'tenant_1', estado: 'ocupada', cuentaActivaId: 'cuenta_777' }) })
+        .mockResolvedValueOnce({ data: () => ({ negocioId: 'tenant_1', estado: 'abierta', mesaId: 'm3' }) });
       await cancelarCuentaMesa('tenant_1', 'm3', 'cuenta_777', 'Error de pedido');
 
       expect(firestoreMocks.updateDoc).toHaveBeenCalledWith(

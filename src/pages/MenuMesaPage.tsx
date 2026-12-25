@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   UtensilsCrossed,
@@ -59,16 +59,14 @@ import { ArmaTuComboModal } from '@/components/pos/ArmaTuComboModal';
 import {
   esComboPersonalizable,
   formatearResumenCortoEleccionesCombo,
-  getComboPersonalizableDefault,
 } from '@/utils/combosPersonalizablesUtils';
-import { mesasDefaultIniciales } from '@/utils/mesasUtils';
 
 export function MenuMesaPage() {
   const { slug, numeroMesa } = useParams<{ slug: string; numeroMesa: string }>();
 
   const [negocio, setNegocio] = useState<Negocio | null>(null);
   const [mesa, setMesa] = useState<Mesa | null>(null);
-  const [mesaEsFallback, setMesaEsFallback] = useState(false);
+  const rondaPendiente = useRef<{ huella: string; clave: string } | null>(null);
   const [cuenta, setCuenta] = useState<CuentaMesa | null>(null);
   const [productos, setProductos] = useState<Producto[]>([]);
   const [combos, setCombos] = useState<Combo[]>([]);
@@ -109,32 +107,15 @@ export function MenuMesaPage() {
       setNegocio(neg);
 
       // 2. Resolver Mesa por Número
-      const numMesa = Math.max(1, Math.floor(Number(numeroMesa) || 1));
-      const esInsignia = neg.id === 'laparada' || neg.id === 'la-parada';
-      let m: Mesa | null = null;
-      try {
-        m = await getMesaPorNumero(neg.id, numMesa);
-      } catch (mesaErr) {
-        if (!esInsignia) throw mesaErr;
-      }
-
-      let usandoFallback = false;
-      if (!m && esInsignia) {
-        const fallback = mesasDefaultIniciales(neg.id).find((item) => item.numero === numMesa);
-        if (fallback) {
-          m = { ...fallback, id: `mesa-${neg.id}-${numMesa}` };
-          usandoFallback = true;
-        }
-      }
-
+      const numMesa = Number(numeroMesa);
+      const m = Number.isSafeInteger(numMesa) && numMesa > 0
+        ? await getMesaPorNumero(neg.id, numMesa)
+        : null;
+      setMesa(m);
       if (!m) {
-        setMesaEsFallback(false);
-        setError(`La Mesa ${numMesa} no está registrada en ${neg.nombre}.`);
-        setCargando(false);
+        setError('Esta mesa no está registrada en ' + neg.nombre + '.');
         return;
       }
-      setMesaEsFallback(usandoFallback);
-      setMesa(m);
 
       // 3. Cargar Productos y Combos
       const [prods, cmbs] = await Promise.all([
@@ -143,9 +124,6 @@ export function MenuMesaPage() {
       ]);
       setProductos(prods.filter((p) => p.disponible !== false || p.control86?.agotado86));
       const combosActivos = cmbs.filter((c) => c.disponible !== false || c.control86?.agotado86);
-      if (esInsignia && !combosActivos.some((c) => esComboPersonalizable(c))) {
-        combosActivos.push(getComboPersonalizableDefault(neg.id));
-      }
       setCombos(combosActivos);
     } catch (err) {
       console.error('Error al inicializar menú en mesa:', err);
@@ -161,28 +139,22 @@ export function MenuMesaPage() {
 
   // Suscripción reactiva a cambios de la Mesa (estado, mesero, total)
   useEffect(() => {
-    if (!negocio || !mesa?.id || mesaEsFallback) return;
+    if (!negocio || !mesa?.id) return;
     const unsub = onMesaChange(negocio.id, mesa.id, (mesaActualizada) => {
-      if (mesaActualizada) {
-        setMesa(mesaActualizada);
-      }
+      setMesa(mesaActualizada);
     });
     return () => unsub();
-  }, [negocio, mesa?.id, mesaEsFallback]);
+  }, [negocio, mesa?.id]);
 
   // Suscripción en tiempo real a cambios de Control 86 y Especiales del Día en el catálogo
   useEffect(() => {
     if (!negocio) return;
-    const esInsignia = negocio.id === 'laparada' || negocio.id === 'la-parada';
 
     const unsubProds = onProductosChange(negocio.id, (rawProds) => {
       setProductos(rawProds.filter((p) => p.disponible !== false || p.control86?.agotado86));
     });
     const unsubCombs = onCombosChange(negocio.id, (rawCombs) => {
       const visibles = rawCombs.filter((c) => c.disponible !== false || c.control86?.agotado86);
-      if (esInsignia && !visibles.some((c) => esComboPersonalizable(c))) {
-        visibles.push(getComboPersonalizableDefault(negocio.id));
-      }
       setCombos(visibles);
     });
 
@@ -444,7 +416,12 @@ export function MenuMesaPage() {
     notas?: string;
   }) => {
     if (!negocio || !mesa) return;
+    const huella = JSON.stringify([negocio.id, mesa.id, itemsAutopedido, params]);
+    if (rondaPendiente.current?.huella !== huella) {
+      rondaPendiente.current = { huella, clave: crypto.randomUUID() };
+    }
     await enviarAutopedidoMesa({
+      idempotencyKey: rondaPendiente.current.clave,
       negocioId: negocio.id,
       mesaId: mesa.id,
       mesaNumero: mesa.numero,
@@ -452,8 +429,15 @@ export function MenuMesaPage() {
       cuentaId: mesa.cuentaActivaId,
       items: itemsAutopedido,
       clienteNombre: params.clienteNombre,
-      notas: params.notas,
+      notas: [
+        ...itemsAutopedido.map(item => {
+          const detalle = [formatearResumenCortoEleccionesCombo(item.eleccionesCombo), item.notas].filter(Boolean).join(' · ');
+          return detalle ? item.nombre + ': ' + detalle : '';
+        }),
+        params.notas,
+      ].filter(Boolean).join(' | '),
     });
+    rondaPendiente.current = null;
     setItemsAutopedido([]);
     createToast('¡Tu pedido fue enviado a la cocina!', 'success');
   };

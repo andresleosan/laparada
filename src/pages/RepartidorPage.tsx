@@ -1,3 +1,4 @@
+import { esPedidoDomicilioReal } from '@/utils/despachoDomiciliosUtils';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bike,
@@ -89,7 +90,7 @@ export function RepartidorPage() {
   const cargarHistorial = async () => {
     try {
       const entregadosHoy = await getDomiciliosEntregados(negocioActual.id);
-      setEntregados(entregadosHoy);
+      setEntregados(entregadosHoy.filter(esPedidoDomicilioReal));
     } catch (err) {
       console.error('Error cargando historial de entregas:', err);
     }
@@ -101,7 +102,7 @@ export function RepartidorPage() {
     const unsubscribe = onDomiciliosActivosChange(
       negocioActual.id,
       (lista) => {
-        setActivos(lista);
+        setActivos(lista.filter(esPedidoDomicilioReal));
         setLoading(false);
       },
       (error) => {

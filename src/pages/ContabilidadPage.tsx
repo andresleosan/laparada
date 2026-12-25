@@ -319,7 +319,7 @@ export function ContabilidadPage() {
               consolidado={libroFiscal}
               onExportarCsv={exportarLibroFiscal}
               nombreNegocio={negocioActual.nombre}
-              nit={configuracionFiscal?.nit || '222222222222'}
+              nit={configuracionFiscal?.nit || 'Sin configurar'}
             />
           )}
 

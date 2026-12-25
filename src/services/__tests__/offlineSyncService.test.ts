@@ -9,6 +9,7 @@ import {
   eliminarVentaPendiente,
   actualizarEstadoVentaPendiente,
   sincronizarVentasPendientes,
+  solicitarAnulacionOffline,
   guardarCatalogoEnCache,
   obtenerCatalogoEnCache,
 } from '../offlineSyncService';
@@ -64,8 +65,22 @@ function createMockIndexedDB() {
               targetMap = new Map();
               dbEntry!.stores.set(sName, targetMap);
             }
-            return {
+            const tx = {
+              oncomplete: null as (() => void) | null,
               objectStore: (_osName: string) => ({
+                add: (val: { id: string }) => {
+                  const req = new MockIDBRequest();
+                  setTimeout(() => {
+                    if (targetMap!.has(val.id)) {
+                      req.triggerError(new Error('Clave duplicada'));
+                      return;
+                    }
+                    targetMap!.set(val.id, { ...val });
+                    req.triggerSuccess(val.id);
+                    tx.oncomplete?.();
+                  }, 0);
+                  return req;
+                },
                 put: (val: any) => {
                   const pReq = new MockIDBRequest();
                   setTimeout(() => {
@@ -80,6 +95,7 @@ function createMockIndexedDB() {
                   setTimeout(() => {
                     const item = targetMap!.get(key);
                     gReq.triggerSuccess(item ? { ...item } : undefined);
+                    setTimeout(() => tx.oncomplete?.(), 0);
                   }, 0);
                   return gReq;
                 },
@@ -106,6 +122,7 @@ function createMockIndexedDB() {
                 }),
               }),
             };
+            return tx;
           },
         };
 
@@ -258,7 +275,9 @@ describe('offlineSyncService', () => {
       undefined,
       undefined,
       undefined,
-      'mostrador'
+      'mostrador',
+      undefined, undefined, undefined,
+      expect.objectContaining({ operacionId: 'v-primera', fechaCobroIso: '2026-11-03T10:00:00.000Z' })
     );
 
     const pendientesRestantes = await obtenerVentasPendientes('laparada');
@@ -299,6 +318,49 @@ describe('offlineSyncService', () => {
     expect(pendientesRestantes).toHaveLength(1);
     expect(pendientesRestantes[0].id).toBe('v-fallo');
     expect(pendientesRestantes[0].estadoSync).toBe('error');
+  });
+
+  it('no sobrescribe una venta en cola ante una colisión de ID', async () => {
+    const venta = await guardarVentaOffline('laparada', {
+      id: 'misma', items: [dummyItem], total: 36000, metodoPago: 'efectivo', tipoEntrega: 'mostrador',
+    });
+    await expect(guardarVentaOffline('otro', { ...venta, total: 6000 })).rejects.toThrow('duplicada');
+    expect(await obtenerVentasPendientes('laparada')).toEqual([venta]);
+  });
+
+  it('recupera una respuesta perdida después de medianoche con el mismo cobro y sin reutilizar folio fiscal', async () => {
+    const registrar = vi.spyOn(ventasService, 'registrarVenta')
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValue('pos_laparada_estable');
+    const fechaCreacion = '2026-12-24T04:55:00.000Z';
+    await guardarVentaOffline('laparada', {
+      id: 'estable', fechaCreacion, items: [dummyItem], total: 36000, metodoPago: 'transferencia',
+      tipoEntrega: 'mostrador', fotoTransferenciaPath: 'transferencias/laparada/foto.jpg',
+      consecutivoFiscal: 'ANTERIOR', valorImpuesto: 123,
+    });
+    expect((await sincronizarVentasPendientes('laparada')).fallidas).toBe(1);
+    await Promise.all([sincronizarVentasPendientes('laparada'), sincronizarVentasPendientes('laparada')]);
+    expect(registrar.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const args of registrar.mock.calls) {
+      expect(args[6]).toBe('transferencias/laparada/foto.jpg');
+      expect(args[11]).toMatchObject({ operacionId: 'estable', fechaCobroIso: fechaCreacion, valorImpuesto: 123 });
+      expect(args[11]).not.toHaveProperty('consecutivoFiscal');
+    }
+    expect(await contarVentasPendientes('laparada')).toBe(0);
+  });
+
+  it('conserva la anulación por voz hasta que la confirme el servidor, incluso si otra pestaña intenta borrar', async () => {
+    const registrar = vi.spyOn(ventasService, 'registrarVenta').mockResolvedValue('pos_laparada_voz');
+    await guardarVentaOffline('laparada', {
+      id: 'voz', items: [dummyItem], total: 36000, metodoPago: 'efectivo', tipoEntrega: 'mostrador',
+    });
+    await expect(solicitarAnulacionOffline('voz', 'otro', 'Admin')).rejects.toThrow('no pertenece');
+    expect(await solicitarAnulacionOffline('voz', 'laparada', 'Admin')).toBe(true);
+    await expect(eliminarVentaPendiente('voz', 'laparada')).rejects.toThrow('Anulación pendiente');
+    expect((await sincronizarVentasPendientes('laparada')).exitosas).toBe(1);
+    expect(registrar.mock.calls[0][11]?.anulacionPorVoz).toBe('Admin');
+    expect(await contarVentasPendientes('laparada')).toBe(0);
+    expect(await solicitarAnulacionOffline('voz', 'laparada', 'Admin')).toBe(false);
   });
 
   it('guarda y recupera el catálogo en caché local para modo offline', async () => {

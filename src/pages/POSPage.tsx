@@ -53,7 +53,6 @@ import { onPedidosKioscoPendientesChange } from '@/services/kioscoService';
 import type { SarinVoiceMatchedItem } from '@/utils/sarinVoicePos';
 import { createToast } from '@/components/ui/Toast';
 import {
-  anularVentaPorVoz,
   getSarinOperationalSnapshot,
   uploadFotoTransferencia,
 } from '@/services/ventasService';
@@ -73,11 +72,8 @@ import { formatHora } from '@/utils/dateUtils';
 import { useHoraActual } from '@/hooks/useHoraActual';
 import { useClientes } from '@/hooks/useClientes';
 import { useInventario } from '@/hooks/useInventario';
+import { useTransferenciaPos, validarTransferenciaPos } from '@/hooks/useTransferenciaPos';
 import { useFacturacion } from '@/hooks/useFacturacion';
-import {
-  calcularDesgloseFiscal,
-  formatearConsecutivoFiscal,
-} from '@/utils/facturacionUtils';
 import { generarUrlEncuestaPublica } from '@/utils/satisfaccionUtils';
 import {
   evaluarEstadoStockCombo,
@@ -88,6 +84,7 @@ import type { Cliente } from '@/types';
 
 export function POSPage() {
   const { negocioActual, usuarioNegocio, esSuperAdmin } = useNegocio();
+  const transferenciaActiva = useTransferenciaPos(negocioActual.id);
   const { productos, combos, loading } = useProductos();
   const { insumos } = useInventario();
   const {
@@ -97,6 +94,7 @@ export function POSPage() {
     sincronizando,
     sincronizarAhora,
     guardarVentaConFallback,
+    anularCobroPorVoz,
     descartarVentaPendiente,
   } = useOfflineSync(negocioActual.id);
   const { clientes, canjearRecompensa } = useClientes(negocioActual.id);
@@ -144,6 +142,7 @@ export function POSPage() {
     getConfiguracionZonasDefault(negocioActual.id)
   );
   const checkoutLockRef = useRef(false);
+  const domicilioPendienteRef = useRef<{ firma: string; id: string } | null>(null);
   const ahora = useHoraActual();
   const puedeAnularVenta = esSuperAdmin || usuarioNegocio?.rol === 'admin';
   const resumen86 = calcularResumenTablero86(productos, combos, ahora);
@@ -275,6 +274,7 @@ export function POSPage() {
 
     try {
       const excedenteEstimado = Math.max(0, params.total - params.montoARedimir);
+      await validarTransferenciaPos(negocioActual.id, params.metodoPagoExcedente, excedenteEstimado);
       let fotoPath: string | undefined;
       if (
         excedenteEstimado > 0 &&
@@ -285,68 +285,6 @@ export function POSPage() {
           params.fotoTransferencia,
           negocioActual.id
         );
-      }
-
-      let consecutivoFiscalAsignado: string | undefined;
-      let baseGravableCalculada: number | undefined;
-      let valorImpuestoCalculado: number | undefined;
-      let datosFiscales:
-        | (TicketVentaData['datosFiscales'] & {
-            consecutivoFiscal: string;
-            baseGravable: number;
-            valorImpuesto: number;
-            tarifaImpuesto: number;
-            tipoImpuesto: 'inc' | 'iva' | 'ninguno';
-            resolucionDian: string;
-          })
-        | undefined;
-
-      if (configFiscal?.habilitado) {
-        const desglose = calcularDesgloseFiscal(
-          params.total,
-          configFiscal.tarifaDefault.porcentaje,
-          configFiscal.preciosIncluyenImpuesto,
-          configFiscal.tarifaDefault.tipo
-        );
-        baseGravableCalculada = desglose.baseGravable;
-        valorImpuestoCalculado = desglose.valorImpuesto;
-
-        try {
-          const consecutivoInfo = await asignarConsecutivo();
-          consecutivoFiscalAsignado = consecutivoInfo.consecutivoFiscal;
-        } catch (err) {
-          console.warn('Fallback al generar consecutivo fiscal:', err);
-          consecutivoFiscalAsignado = formatearConsecutivoFiscal(
-            configFiscal.resolucion.prefijo,
-            configFiscal.resolucion.consecutivoActual
-          );
-        }
-
-        datosFiscales = {
-          razonSocial: configFiscal.razonSocial,
-          nombreComercial: configFiscal.nombreComercial,
-          nit: configFiscal.nit,
-          dv: configFiscal.dv,
-          regimen: configFiscal.regimenFiscal,
-          responsabilidad: configFiscal.responsabilidad,
-          direccionFiscal: configFiscal.direccionFiscal,
-          municipio: configFiscal.municipio,
-          departamento: configFiscal.departamento,
-          telefono: configFiscal.telefonoContacto,
-          consecutivoFiscal: consecutivoFiscalAsignado,
-          numeroResolucion: configFiscal.resolucion.numeroResolucion,
-          prefijo: configFiscal.resolucion.prefijo,
-          rangoTexto: `del ${configFiscal.resolucion.rangoInicial} al ${configFiscal.resolucion.rangoFinal}`,
-          vigenciaTexto: `hasta ${configFiscal.resolucion.fechaVencimiento}`,
-          baseGravable: baseGravableCalculada,
-          impuesto: valorImpuestoCalculado,
-          tarifa: configFiscal.tarifaDefault.porcentaje,
-          tipoImpuesto: configFiscal.tarifaDefault.tipo,
-          leyenda: configFiscal.leyendaFiscal,
-          valorImpuesto: valorImpuestoCalculado,
-          tarifaImpuesto: configFiscal.tarifaDefault.porcentaje,
-          resolucionDian: configFiscal.resolucion.numeroResolucion,
-        };
       }
 
       const resultado = await registrarVentaConBono(
@@ -366,7 +304,6 @@ export function POSPage() {
           origen: 'pos',
           responsableNombre:
             usuarioNegocio?.nombre || usuarioNegocio?.email || 'Cajero POS',
-          datosFiscales,
         },
         { productos, combos }
       );
@@ -414,7 +351,7 @@ export function POSPage() {
           clienteTelefono: params.clienteTelefono || resultado.bono.titularTelefono,
           canal: 'mostrador_pos',
         }),
-        datosFiscales,
+        datosFiscales: await asignarConsecutivo(resultado.ventaId),
       };
 
       setTicketComprobante(nuevoTicket);
@@ -459,6 +396,7 @@ export function POSPage() {
     setRegistrando(true);
 
     try {
+      await validarTransferenciaPos(negocioActual.id, params.metodoPagoExcedente, params.excedenteCOP);
       let fotoPath: string | undefined;
       if (
         params.excedenteCOP > 0 &&
@@ -519,6 +457,7 @@ export function POSPage() {
           params.clienteTelefono || resultado.tiquetera.titularTelefono,
         direccionEntrega: params.tipoEntrega === 'domicilio' ? params.direccion : undefined,
         barrioEntrega: params.tipoEntrega === 'domicilio' ? params.barrio : undefined,
+        datosFiscales: await asignarConsecutivo(resultado.ventaId),
         tiqueteraCodigo: resultado.tiquetera.codigo,
         tiqueteraPlanNombre: resultado.tiquetera.nombrePlan,
         creditosTiqueteraRedimidos: resultado.creditosRedimidos,
@@ -714,15 +653,18 @@ export function POSPage() {
           ? Math.round(envioInfo.costoEnvio)
           : 0;
       const total = subtotalConDescuento + propinaSegura + costoEnvioSeguro;
+      await validarTransferenciaPos(negocioActual.id, metodoPago, total);
       let nuevoVentaId: string;
       let esOffline = false;
-      let consecutivoFiscalAsignado: string | undefined;
-      let baseGravableCalculada: number | undefined;
-      let valorImpuestoCalculado: number | undefined;
-
       if (tipoEntrega === 'domicilio') {
-        // Crear domicilio
-        await crearDomicilioDesdePos(
+        const firma = JSON.stringify([
+          negocioActual.id, items, total, metodoPago, clienteNombre, clienteApellido,
+          clienteTelefono, direccion, barrio, envioInfo,
+        ]);
+        if (domicilioPendienteRef.current?.firma !== firma) {
+          domicilioPendienteRef.current = { firma, id: crypto.randomUUID() };
+        }
+        nuevoVentaId = await crearDomicilioDesdePos(
           negocioActual.id,
           items,
           total,
@@ -732,9 +674,9 @@ export function POSPage() {
           clienteTelefono || '',
           direccion || '',
           barrio || '',
-          envioInfo
+          { ...envioInfo, operacionId: domicilioPendienteRef.current.id }
         );
-        nuevoVentaId = `DOM-${Date.now().toString().slice(-6)}`;
+        domicilioPendienteRef.current = null;
         createToast('¡Domicilio registrado exitosamente!', 'success');
       } else {
         // Crear venta normal con respaldo y cola offline si no hay red
@@ -748,28 +690,6 @@ export function POSPage() {
         }
 
         const nombreCompleto = [clienteNombre, clienteApellido].filter(Boolean).join(' ') || undefined;
-
-        if (configFiscal?.habilitado) {
-          const desglose = calcularDesgloseFiscal(
-            total,
-            configFiscal.tarifaDefault.porcentaje,
-            configFiscal.preciosIncluyenImpuesto,
-            configFiscal.tarifaDefault.tipo
-          );
-          baseGravableCalculada = desglose.baseGravable;
-          valorImpuestoCalculado = desglose.valorImpuesto;
-
-          try {
-            const consecutivoInfo = await asignarConsecutivo();
-            consecutivoFiscalAsignado = consecutivoInfo.consecutivoFiscal;
-          } catch (err) {
-            console.warn('Fallback al generar consecutivo fiscal:', err);
-            consecutivoFiscalAsignado = formatearConsecutivoFiscal(
-              configFiscal.resolucion.prefijo,
-              configFiscal.resolucion.consecutivoActual
-            );
-          }
-        }
 
         const resultado = await guardarVentaConFallback({
           items,
@@ -787,12 +707,6 @@ export function POSPage() {
           direccion: direccion || undefined,
           barrio: barrio || undefined,
           fotoTransferenciaPath: fotoPath,
-          consecutivoFiscal: consecutivoFiscalAsignado,
-          baseGravable: baseGravableCalculada,
-          valorImpuesto: valorImpuestoCalculado,
-          tarifaImpuesto: configFiscal?.habilitado ? configFiscal.tarifaDefault.porcentaje : undefined,
-          tipoImpuesto: configFiscal?.habilitado ? configFiscal.tarifaDefault.tipo : undefined,
-          resolucionDian: configFiscal?.habilitado ? configFiscal.resolucion.numeroResolucion : undefined,
         });
 
         if (resultado.guardadoEn === 'offline') {
@@ -842,31 +756,8 @@ export function POSPage() {
           clienteTelefono,
           canal: 'mostrador_pos',
         }),
-        datosFiscales:
-          configFiscal?.habilitado && consecutivoFiscalAsignado
-            ? {
-                razonSocial: configFiscal.razonSocial,
-                nombreComercial: configFiscal.nombreComercial,
-                nit: configFiscal.nit,
-                dv: configFiscal.dv,
-                regimen: configFiscal.regimenFiscal,
-                responsabilidad: configFiscal.responsabilidad,
-                direccionFiscal: configFiscal.direccionFiscal,
-                municipio: configFiscal.municipio,
-                departamento: configFiscal.departamento,
-                telefono: configFiscal.telefonoContacto,
-                consecutivoFiscal: consecutivoFiscalAsignado,
-                numeroResolucion: configFiscal.resolucion.numeroResolucion,
-                prefijo: configFiscal.resolucion.prefijo,
-                rangoTexto: `del ${configFiscal.resolucion.rangoInicial} al ${configFiscal.resolucion.rangoFinal}`,
-                vigenciaTexto: `hasta ${configFiscal.resolucion.fechaVencimiento}`,
-                baseGravable: baseGravableCalculada,
-                impuesto: valorImpuestoCalculado,
-                tarifa: configFiscal.tarifaDefault.porcentaje,
-                tipoImpuesto: configFiscal.tarifaDefault.tipo,
-                leyenda: configFiscal.leyendaFiscal,
-              }
-            : undefined,
+        datosFiscales: !esOffline && tipoEntrega !== 'domicilio'
+          ? await asignarConsecutivo(nuevoVentaId) : undefined,
       };
 
       setTicketComprobante(nuevoTicket);
@@ -877,6 +768,7 @@ export function POSPage() {
       const mensaje =
         error instanceof Error ? error.message : 'Error al registrar venta';
       createToast(mensaje, 'error');
+      throw error;
     } finally {
       checkoutLockRef.current = false;
       setRegistrando(false);
@@ -909,42 +801,12 @@ export function POSPage() {
     setRegistrando(true);
     try {
       const total = voiceItems.reduce((sum, item) => sum + item.subtotal, 0);
-      let voiceConsecutivo: string | undefined;
-      let voiceBase: number | undefined;
-      let voiceImpuesto: number | undefined;
-
-      if (configFiscal?.habilitado) {
-        const desglose = calcularDesgloseFiscal(
-          total,
-          configFiscal.tarifaDefault.porcentaje,
-          configFiscal.preciosIncluyenImpuesto,
-          configFiscal.tarifaDefault.tipo
-        );
-        voiceBase = desglose.baseGravable;
-        voiceImpuesto = desglose.valorImpuesto;
-
-        try {
-          const cInfo = await asignarConsecutivo();
-          voiceConsecutivo = cInfo.consecutivoFiscal;
-        } catch {
-          voiceConsecutivo = formatearConsecutivoFiscal(
-            configFiscal.resolucion.prefijo,
-            configFiscal.resolucion.consecutivoActual
-          );
-        }
-      }
-
+      await validarTransferenciaPos(negocioActual.id, metodoPago, total);
       const resultado = await guardarVentaConFallback({
         items: voiceItems,
         total,
         metodoPago,
         tipoEntrega: 'mostrador',
-        consecutivoFiscal: voiceConsecutivo,
-        baseGravable: voiceBase,
-        valorImpuesto: voiceImpuesto,
-        tarifaImpuesto: configFiscal?.habilitado ? configFiscal.tarifaDefault.porcentaje : undefined,
-        tipoImpuesto: configFiscal?.habilitado ? configFiscal.tarifaDefault.tipo : undefined,
-        resolucionDian: configFiscal?.habilitado ? configFiscal.resolucion.numeroResolucion : undefined,
       });
 
       const ventaIdGenerado =
@@ -967,31 +829,8 @@ export function POSPage() {
           ventaId: ventaIdGenerado,
           canal: 'mostrador_pos',
         }),
-        datosFiscales:
-          configFiscal?.habilitado && voiceConsecutivo
-            ? {
-                razonSocial: configFiscal.razonSocial,
-                nombreComercial: configFiscal.nombreComercial,
-                nit: configFiscal.nit,
-                dv: configFiscal.dv,
-                regimen: configFiscal.regimenFiscal,
-                responsabilidad: configFiscal.responsabilidad,
-                direccionFiscal: configFiscal.direccionFiscal,
-                municipio: configFiscal.municipio,
-                departamento: configFiscal.departamento,
-                telefono: configFiscal.telefonoContacto,
-                consecutivoFiscal: voiceConsecutivo,
-                numeroResolucion: configFiscal.resolucion.numeroResolucion,
-                prefijo: configFiscal.resolucion.prefijo,
-                rangoTexto: `del ${configFiscal.resolucion.rangoInicial} al ${configFiscal.resolucion.rangoFinal}`,
-                vigenciaTexto: `hasta ${configFiscal.resolucion.fechaVencimiento}`,
-                baseGravable: voiceBase,
-                impuesto: voiceImpuesto,
-                tarifa: configFiscal.tarifaDefault.porcentaje,
-                tipoImpuesto: configFiscal.tarifaDefault.tipo,
-                leyenda: configFiscal.leyendaFiscal,
-              }
-            : undefined,
+        datosFiscales: resultado.guardadoEn === 'nube'
+          ? await asignarConsecutivo(resultado.ventaId) : undefined,
       };
       setTicketComprobante(nuevoTicket);
 
@@ -1012,6 +851,7 @@ export function POSPage() {
       const mensaje =
         error instanceof Error ? error.message : 'Error al registrar venta por voz';
       createToast(mensaje, 'error');
+      throw error;
     } finally {
       checkoutLockRef.current = false;
       setRegistrando(false);
@@ -1019,18 +859,15 @@ export function POSPage() {
   };
 
   const handleVoiceUndoDirectSale = async (ventaId: string) => {
-    if (checkoutLockRef.current) return;
+    if (!puedeAnularVenta || checkoutLockRef.current) return;
     checkoutLockRef.current = true;
     setRegistrando(true);
     try {
-      const estaEnColaOffline = ventasPendientes.some((v) => v.id === ventaId);
-      if (estaEnColaOffline) {
-        await descartarVentaPendiente(ventaId);
-        createToast('↩️ Venta offline anulada de la cola local', 'success');
-      } else {
-        await anularVentaPorVoz(ventaId, negocioActual.id);
-        createToast('↩️ Venta por voz anulada correctamente', 'success');
-      }
+      const pendiente = await anularCobroPorVoz(ventaId, usuarioNegocio?.nombre);
+      createToast(
+        pendiente ? 'Anulación guardada. Se aplicará al sincronizar.' : 'Venta por voz anulada correctamente',
+        'success'
+      );
     } catch (error) {
       const mensaje =
         error instanceof Error ? error.message : 'No se pudo anular la venta';
@@ -1087,6 +924,9 @@ export function POSPage() {
   const handleGuardarCotizacionDesdePos = async (input: CrearCotizacionInput) => {
     setProcesandoCotizacionPos(true);
     try {
+      if (input.anticipoMetodo === 'transferencia' && input.anticipoMonto) {
+        await validarTransferenciaPos(negocioActual.id, input.anticipoMetodo, input.anticipoMonto);
+      }
       await crearCotizacion(negocioActual.id, input);
       createToast(
         `✅ Cotización ${input.codigo || ''} guardada. Puedes enviarla por WhatsApp desde Cotizaciones.`,
@@ -1113,72 +953,7 @@ export function POSPage() {
   }) => {
     setProcesandoCotizacionPos(true);
     try {
-      let datosFiscales:
-        | {
-            consecutivoFiscal?: string;
-            baseGravable?: number;
-            valorImpuesto?: number;
-            tarifaImpuesto?: number;
-            tipoImpuesto?: 'inc' | 'iva' | 'ninguno';
-            resolucionDian?: string;
-            razonSocial?: string;
-            nombreComercial?: string;
-            nit?: string;
-            dv?: string;
-            regimen?: string;
-            responsabilidad?: string;
-            direccionFiscal?: string;
-            municipio?: string;
-            departamento?: string;
-            telefono?: string;
-            prefijo?: string;
-            rangoTexto?: string;
-            vigenciaTexto?: string;
-            leyenda?: string;
-          }
-        | undefined;
-
-      if (configFiscal?.habilitado) {
-        const desglose = calcularDesgloseFiscal(
-          params.cotizacion.totalCotizado,
-          configFiscal.tarifaDefault.porcentaje,
-          configFiscal.preciosIncluyenImpuesto,
-          configFiscal.tarifaDefault.tipo
-        );
-        let consecutivoFiscal: string;
-        try {
-          const cInfo = await asignarConsecutivo();
-          consecutivoFiscal = cInfo.consecutivoFiscal;
-        } catch {
-          consecutivoFiscal = formatearConsecutivoFiscal(
-            configFiscal.resolucion.prefijo,
-            configFiscal.resolucion.consecutivoActual
-          );
-        }
-        datosFiscales = {
-          consecutivoFiscal,
-          baseGravable: desglose.baseGravable,
-          valorImpuesto: desglose.valorImpuesto,
-          tarifaImpuesto: configFiscal.tarifaDefault.porcentaje,
-          tipoImpuesto: configFiscal.tarifaDefault.tipo,
-          resolucionDian: configFiscal.resolucion.numeroResolucion,
-          razonSocial: configFiscal.razonSocial,
-          nombreComercial: configFiscal.nombreComercial,
-          nit: configFiscal.nit,
-          dv: configFiscal.dv,
-          regimen: configFiscal.regimenFiscal,
-          responsabilidad: configFiscal.responsabilidad,
-          direccionFiscal: configFiscal.direccionFiscal,
-          municipio: configFiscal.municipio,
-          departamento: configFiscal.departamento,
-          telefono: configFiscal.telefonoContacto,
-          prefijo: configFiscal.resolucion.prefijo,
-          rangoTexto: `del ${configFiscal.resolucion.rangoInicial} al ${configFiscal.resolucion.rangoFinal}`,
-          vigenciaTexto: `hasta ${configFiscal.resolucion.fechaVencimiento}`,
-          leyenda: configFiscal.leyendaFiscal,
-        };
-      }
-
+      await validarTransferenciaPos(negocioActual.id, params.metodoPagoSaldo, params.cotizacion.saldoPendiente);
       const resultado = await convertirCotizacionAVentaYComanda(
         negocioActual.id,
         params.cotizacion.id,
@@ -1192,11 +967,11 @@ export function POSPage() {
           negocioSlug: negocioActual.slug,
           negocioDireccion: negocioActual.direccion,
           negocioTelefono: negocioActual.telefono,
-          datosFiscales,
         },
         { productos, combos }
       );
 
+      resultado.ticket.datosFiscales = await asignarConsecutivo(resultado.ventaId);
       setCotizacionConvertirPos(null);
       setModalCotizacionesOpen(false);
       setTicketComprobante(resultado.ticket);
@@ -1358,18 +1133,15 @@ export function POSPage() {
               </button>
             )}
 
-            {configFiscal?.habilitado && (
+            {configFiscal?.habilitado && configFiscal.resolucion.numeroResolucion && puedeAnularVenta && (
               <Link
                 to="/facturacion"
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-semibold text-neutral-300 transition-colors hover:border-amber-400 hover:text-white"
                 aria-label="Ver Documento Equivalente POS y resolución DIAN"
               >
-                <span className="text-[10px] text-neutral-400 uppercase font-sans">Sig. POS:</span>
+                <span className="text-[10px] text-neutral-400 uppercase font-sans">POS</span>
                 <span className="font-mono text-amber-400 font-bold">
-                  {formatearConsecutivoFiscal(
-                    configFiscal.resolucion.prefijo,
-                    configFiscal.resolucion.consecutivoActual
-                  )}
+                  {isOnline && evaluacionResolucion.foliosRestantes > 0 ? 'Ver resolución' : 'Provisional'}
                 </span>
               </Link>
             )}
@@ -1454,6 +1226,7 @@ export function POSPage() {
             className={`${items.length === 0 ? 'hidden lg:block' : 'block'} scroll-mt-24 lg:sticky lg:top-24 lg:h-fit`}
           >
             <Carrito
+              transferenciaActiva={transferenciaActiva}
               items={items}
               onActualizarItems={setItems}
               onRegistrarVenta={handleRegistrarVenta}
@@ -1525,6 +1298,7 @@ export function POSPage() {
       {/* Drawer de Pedidos de Kiosco por Cobrar */}
       {modalKioscoOpen && (
         <KioscoTurnosDrawer
+          transferenciaActiva={transferenciaActiva}
           pedidos={pedidosKiosco}
           negocioId={negocioActual.id}
           onClose={() => setModalKioscoOpen(false)}
@@ -1562,6 +1336,7 @@ export function POSPage() {
 
       {/* Modal de Conversión Atómica 1 Clic desde POS */}
       <ConvertirCotizacionModal
+        transferenciaActiva={transferenciaActiva}
         cotizacion={cotizacionConvertirPos}
         isOpen={Boolean(cotizacionConvertirPos)}
         productos={productos}
@@ -1574,6 +1349,7 @@ export function POSPage() {
 
       {/* Modal para Guardar el Ticket POS Actual como Cotización Formal */}
       <CotizacionFormModal
+        transferenciaActiva={transferenciaActiva}
         isOpen={modalNuevaCotizacionPosOpen}
         onClose={() => {
           setModalNuevaCotizacionPosOpen(false);

@@ -1,3 +1,5 @@
+import { getAbonosCartera } from '@/services/recaudoService';
+import { recaudoVenta } from '@/utils/recaudo';
 import { useState, useEffect, useRef } from 'react';
 import { Caja, MovimientoCaja, ResumenMovimientosCajaTurno, Venta } from '../types';
 import { getCajaHoy, crearCaja, reiniciarCaja } from '../services/cajaService';
@@ -47,34 +49,32 @@ export function useCaja(): UseCajaResult {
    * Obtener ventas en efectivo del día
    */
   const obtenerVentasEfectivo = async (): Promise<number> => {
-    try {
-      const hoy = new Date();
-      const fechaInicio = new Date(hoy);
-      fechaInicio.setHours(0, 0, 0, 0);
-      const fechaFin = new Date(hoy);
-      fechaFin.setHours(23, 59, 59, 999);
+    const hoy = new Date();
+    const fechaInicio = new Date(hoy);
+    fechaInicio.setHours(0, 0, 0, 0);
+    const fechaFin = new Date(hoy);
+    fechaFin.setHours(23, 59, 59, 999);
 
-      const ventasRef = collection(db, 'ventas');
-      const q = query(
-        ventasRef,
-        where('negocioId', '==', tenantId),
-        where('metodoPago', '==', 'efectivo'),
-        where('fecha', '>=', Timestamp.fromDate(fechaInicio)),
-        where('fecha', '<=', Timestamp.fromDate(fechaFin))
-      );
+    const ventasRef = collection(db, 'ventas');
+    const q = query(
+      ventasRef,
+      where('negocioId', '==', tenantId),
+      where('metodoPago', '==', 'efectivo'),
+      where('fecha', '>=', Timestamp.fromDate(fechaInicio)),
+      where('fecha', '<=', Timestamp.fromDate(fechaFin))
+    );
 
-      const snapshot = await getDocs(q);
-      const total = snapshot.docs.reduce((sum, doc) => {
-        const venta = doc.data() as Venta;
-        if (venta.estado === 'anulada') return sum;
-        return sum + (venta.total || 0);
-      }, 0);
-
-      return total;
-    } catch (err) {
-      console.error('Error getting ventas efectivo:', err);
-      return 0;
-    }
+    const [snapshot, abonos] = await Promise.all([
+      getDocs(q), getAbonosCartera(tenantId, fechaInicio, fechaFin),
+    ]);
+    const efectivoCartera = abonos.reduce(
+      (total, abono) => total + (abono.metodoPago === 'efectivo' ? abono.monto : 0), 0
+    );
+    return snapshot.docs.reduce((sum, doc) => {
+      const venta = doc.data() as Venta;
+      if (venta.estado === 'anulada') return sum;
+      return sum + recaudoVenta(venta, doc.id);
+    }, efectivoCartera);
   };
 
   /**
@@ -88,8 +88,8 @@ export function useCaja(): UseCajaResult {
         getCajaHoy(tenantId),
         obtenerVentasEfectivo(),
         getTodosGastos(tenantId),
-        getMovimientosCajaHoy(tenantId).catch(() => []),
-        getLiquidacionesDomiciliariosHoy(tenantId).catch(() => []),
+        getMovimientosCajaHoy(tenantId),
+        getLiquidacionesDomiciliariosHoy(tenantId),
       ]);
       if (generation !== requestGenerationRef.current) return;
 
@@ -141,6 +141,8 @@ export function useCaja(): UseCajaResult {
     } catch (err) {
       if (generation !== requestGenerationRef.current) return;
       const errMsg = err instanceof Error ? err.message : 'Error desconocido';
+      setCajaActual(null);
+      setVentasEfectivo(0);
       setError(`Error cargando caja: ${errMsg}`);
       console.error('Error loading caja:', err);
     } finally {

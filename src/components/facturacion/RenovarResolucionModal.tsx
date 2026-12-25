@@ -27,16 +27,16 @@ export function RenovarResolucionModal({
     e.preventDefault();
     setError(null);
 
-    if (!form.numeroResolucion.trim()) {
-      setError('El número de resolución DIAN es obligatorio');
+    if (!/^\d{1,30}$/.test(form.numeroResolucion.trim()) || form.numeroResolucion.trim() === '18764089123456') {
+      setError('Ingresa el número de resolución autorizado');
       return;
     }
-    if (!form.prefijo.trim()) {
+    if (!/^[a-zA-Z0-9]{1,15}$/.test(form.prefijo.trim())) {
       setError('El prefijo de facturación es obligatorio (ej: POS)');
       return;
     }
-    if (form.rangoInicial < 1 || form.rangoFinal <= form.rangoInicial) {
-      setError('El rango final debe ser mayor al rango inicial');
+    if (form.rangoInicial < 1 || form.rangoFinal < form.rangoInicial) {
+      setError('El rango final no puede ser menor al inicial');
       return;
     }
     if (form.consecutivoActual < form.rangoInicial || form.consecutivoActual > form.rangoFinal) {
@@ -45,6 +45,16 @@ export function RenovarResolucionModal({
     }
     if (!form.fechaExpedicion || !form.fechaVencimiento) {
       setError('Las fechas de expedición y vencimiento son obligatorias');
+      return;
+    }
+
+    if (form.fechaVencimiento < form.fechaExpedicion) {
+      setError('La vigencia termina antes de la expedición.');
+      return;
+    }
+    if (form.prefijo.trim().toUpperCase() === resolucionActual.prefijo &&
+        form.consecutivoActual < resolucionActual.consecutivoActual) {
+      setError('El consecutivo no puede retroceder para el mismo prefijo.');
       return;
     }
 
@@ -109,7 +119,7 @@ export function RenovarResolucionModal({
             <Input
               value={form.numeroResolucion}
               onChange={(e) => setForm({ ...form, numeroResolucion: e.target.value })}
-              placeholder="Ej: 18764089123456"
+              placeholder="Número de resolución"
               required
             />
           </div>
@@ -160,9 +170,9 @@ export function RenovarResolucionModal({
               </label>
               <Input
                 type="number"
-                min={form.rangoInicial + 1}
+                min={form.rangoInicial}
                 value={form.rangoFinal}
-                onChange={(e) => setForm({ ...form, rangoFinal: parseInt(e.target.value, 10) || 1000 })}
+                onChange={(e) => setForm({ ...form, rangoFinal: parseInt(e.target.value, 10) || 0 })}
                 required
               />
             </div>

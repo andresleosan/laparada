@@ -132,7 +132,7 @@ export function Formulario310Card({
               {configuracionFiscal?.razonSocial || nombreNegocio}
             </span>
             <span className="text-[11px] font-mono text-neutral-400 block">
-              NIT: {configuracionFiscal?.nit || '222222222222'}-{configuracionFiscal?.dv || '0'}
+              NIT: {configuracionFiscal?.nit || 'Sin configurar'}{configuracionFiscal?.dv && '-' + configuracionFiscal.dv}
             </span>
           </div>
         </div>

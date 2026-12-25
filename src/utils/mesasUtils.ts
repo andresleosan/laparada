@@ -25,7 +25,8 @@ export function calcularConsolidadoItems(rondas: RondaComanda[]): ItemVenta[] {
         ? [...item.modificadores].sort().join('|')
         : '';
       const notasKey = (item.notas || '').trim().toLowerCase();
-      const clave = `${item.tipo}_${item.referenciaId}_${modsKey}_${notasKey}`;
+      const opciones = item.eleccionesCombo?.map(e => [e.grupoId, e.opcionId, e.cantidad]);
+      const clave = JSON.stringify([item.tipo, item.referenciaId, item.precioUnitario, modsKey, notasKey, opciones]);
       const existente = mapa.get(clave);
 
       if (existente) {
@@ -39,6 +40,7 @@ export function calcularConsolidadoItems(rondas: RondaComanda[]): ItemVenta[] {
           cantidad: item.cantidad,
           precioUnitario: item.precioUnitario,
           subtotal: item.subtotal,
+          ...(item.eleccionesCombo?.length ? { eleccionesCombo: [...item.eleccionesCombo] } : {}),
           ...(item.modificadores && item.modificadores.length > 0 ? { modificadores: [...item.modificadores] } : {}),
           ...(item.notas && item.notas.trim() ? { notas: item.notas.trim() } : {}),
         });

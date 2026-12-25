@@ -42,6 +42,7 @@
   },
   "hosting": {
     "public": "dist",
+    "predeploy": ["node scripts/check-publicacion.mjs"],
     "ignore": [
       "firebase.json",
       "**/.*",

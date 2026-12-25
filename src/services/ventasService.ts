@@ -1,17 +1,15 @@
 // src/services/ventasService.ts
 import {
   collection,
-  addDoc,
-  deleteDoc,
+  runTransaction,
   doc,
-  getDoc,
   getDocs,
   orderBy,
   query,
-  updateDoc,
   where,
   limit,
   Timestamp,
+  type Transaction,
 } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getBlob } from 'firebase/storage';
 import { db } from '@/services/firebase';
@@ -19,14 +17,15 @@ import type { ItemVenta, Venta, MetodoPago, TipoEntrega, DatosAnulacionVenta } f
 import { requireTenantId } from '@/security/tenantScope';
 import { getCajaHoy } from '@/services/cajaService';
 import { getMovimientosCajaHoy } from '@/services/movimientosCajaService';
+import { recaudoVenta } from '@/utils/recaudo';
+import { getAbonosCartera } from '@/services/recaudoService';
 import { calcularEfectivoEsperadoTurno } from '@/utils/movimientosCajaUtils';
 import { getDomiciliosActivos } from '@/services/domiciliosService';
 import { getTodosGastos } from '@/services/gastosService';
 import { toValidAdminDate } from '@/utils/adminAnalytics';
 import type { SarinOperationalSnapshot } from '@/utils/sarinVoicePos';
-import { registrarCompraCliente, revertirCompraCliente } from '@/services/clientesService';
+import { prepararEfectosVenta, prepararReversionVenta, type VentaConTraza } from './efectosVenta';
 import {
-  descontarStockInsumosPorVenta,
   registrarMermaPorAnulacionSinReversion,
   revertirStockInsumosPorVenta,
 } from '@/services/inventarioService';
@@ -35,8 +34,7 @@ import { resolverCanalServicio } from '@/utils/empaquesUtils';
 import type { CanalEmpaque } from '@/types';
 import { getProductos, getCombos } from '@/services/productosService';
 import { formatearMotivoAnulacion } from '@/utils/anulacionVentasUtils';
-import { registrarEventoAuditoriaSilencioso } from '@/services/auditoriaService';
-import { consumirPorcionesEnPedido } from '@/services/control86Service';
+import { registrarEventoAuditoria } from '@/services/auditoriaService';
 import type { Producto, Combo } from '@/types';
 
 /**
@@ -79,8 +77,12 @@ export async function registrarVenta(
   tipoEntrega: TipoEntrega = 'mostrador',
   clienteNombre?: string,
   barrio?: string,
-  catalogo?: { productos?: Producto[]; combos?: Combo[] },
+  _catalogo?: { productos?: Producto[]; combos?: Combo[] },
   opcionesExtra?: {
+    transaccion?: Transaction;
+    operacionId?: string;
+    fechaCobroIso?: string;
+    anulacionPorVoz?: string;
     subtotal?: number;
     propina?: number;
     descuento?: number;
@@ -108,15 +110,19 @@ export async function registrarVenta(
   }
 ): Promise<string> {
   const tenantId = requireTenantId(negocioId);
-  const venta: Omit<Venta, 'id'> = {
+  const operacionId = opcionesExtra?.operacionId || crypto.randomUUID();
+  if (!/^[A-Za-z0-9-]{1,128}$/.test(operacionId)) throw new Error('Identificador de venta inválido.');
+  if (!Number.isSafeInteger(total) || total < 0 || !items.length) throw new Error('Revisa el total y los artículos.');
+  const fechaCobro = opcionesExtra?.fechaCobroIso ? new Date(opcionesExtra.fechaCobroIso) : new Date();
+  if (!Number.isFinite(fechaCobro.getTime())) throw new Error('Fecha de cobro inválida.');
+  const ventaBase: VentaConTraza = {
     negocioId: tenantId,
     items,
     total,
     metodoPago,
     tipoEntrega,
     origen: 'pos',
-    // Timestamp.now() guarda fecha y hora exacta del cobro: es lo que lee el historial y la analítica.
-    fecha: Timestamp.now(),
+    fecha: Timestamp.fromDate(fechaCobro),
     ...(direccion && { direccion }),
     ...(barrio && { barrio }),
     ...(clienteTelefono && { clienteTelefono }),
@@ -134,7 +140,6 @@ export async function registrarVenta(
     ...(opcionesExtra?.meseroId && { meseroId: opcionesExtra.meseroId }),
     ...(opcionesExtra?.meseroNombre && { meseroNombre: opcionesExtra.meseroNombre }),
     ...(typeof opcionesExtra?.comisionMesero === 'number' && { comisionMesero: opcionesExtra.comisionMesero }),
-    ...(opcionesExtra?.consecutivoFiscal && { consecutivoFiscal: opcionesExtra.consecutivoFiscal }),
     ...(typeof opcionesExtra?.baseGravable === 'number' && { baseGravable: opcionesExtra.baseGravable }),
     ...(typeof opcionesExtra?.valorImpuesto === 'number' && { valorImpuesto: opcionesExtra.valorImpuesto }),
     ...(typeof opcionesExtra?.tarifaImpuesto === 'number' && { tarifaImpuesto: opcionesExtra.tarifaImpuesto }),
@@ -154,81 +159,64 @@ export async function registrarVenta(
     }),
   };
 
-  const docRef = await addDoc(collection(db, 'ventas'), venta);
-
-  // Si la venta incluye cortesía o descuento comercial, emite registro inmutable de auditoría
-  if (typeof opcionesExtra?.descuento === 'number' && opcionesExtra.descuento > 0) {
-    const subtotalBruto = opcionesExtra.subtotal ?? total + opcionesExtra.descuento;
-    const esCortesia100 = total === 0 || opcionesExtra.descuento >= subtotalBruto;
-    registrarEventoAuditoriaSilencioso({
-      negocioId: tenantId,
-      categoria: 'cortesia_descuento',
-      titulo: esCortesia100
-        ? `Cortesía 100% en Ticket #${docRef.id.slice(-6).toUpperCase()}`
-        : `Descuento Comercial en Ticket #${docRef.id.slice(-6).toUpperCase()}`,
-      descripcion: `Descuento de $${opcionesExtra.descuento.toLocaleString('es-CO')} aplicado en ${opcionesExtra.mesaNombre || 'Mostrador POS'}.`,
-      motivo: opcionesExtra.descuentoMotivo || (esCortesia100 ? 'Cortesía de la Casa (100%)' : 'Descuento comercial'),
-      montoImpacto: opcionesExtra.descuento,
-      responsableNombre: 'Cajero POS',
-      responsableRol: 'cajero',
-      entidadTipo: 'venta',
-      referenciaId: docRef.id,
-      detallesForenses: {
-        subtotalBruto,
-        descuentoCOP: opcionesExtra.descuento,
-        totalCobrado: total,
-        metodoPago,
-      },
-    });
-  }
-
-  // Registro reactivo del cliente en background para no bloquear el flujo
-  if (clienteTelefono) {
-    registrarCompraCliente(tenantId, {
-      telefono: clienteTelefono,
-      nombre: clienteNombre,
-      direccion,
-      barrio,
-      monto: total,
-      items,
-      origen: 'pos',
-    }).catch((err) => {
-      console.warn('No se pudo registrar cliente reactivo en venta:', err);
-    });
-  }
-
-  // Deducción atómica de inventario por recetas de escandallo
-  if (items.length > 0) {
-    (async () => {
-      try {
-        const prods = catalogo?.productos || (await getProductos(tenantId));
-        const cmbs = catalogo?.combos || (await getCombos(tenantId));
-        const canalServicio = resolverCanalServicio(tipoEntrega, opcionesExtra?.tipoServicio);
-        const consumos = calcularConsumoInsumos(items, prods, cmbs, {
-          canalServicio,
-          incluirEmpaques: true,
+  const docRef = doc(db, 'ventas', 'pos_' + tenantId + '_' + operacionId);
+  const registrar = async (tx: Transaction) => {
+    const registrado = (await tx.get(docRef)).data();
+    if (registrado) {
+      // Un reintento posterior al commit no puede volver a descontar ni revivir una venta anulada.
+      const misma = registrado.negocioId === tenantId && registrado.total === total &&
+        registrado.metodoPago === metodoPago &&
+        (!opcionesExtra?.fechaCobroIso || registrado.fecha?.toMillis() === ventaBase.fecha.toMillis()) &&
+        registrado.items?.length === items.length && items.every((item, i) => {
+          const previo = registrado.items[i];
+          return previo.referenciaId === item.referenciaId && previo.tipo === item.tipo &&
+            previo.cantidad === item.cantidad && previo.precioUnitario === item.precioUnitario;
         });
-        if (consumos.length > 0) {
-          await descontarStockInsumosPorVenta(
-            tenantId,
-            consumos,
-            `Venta POS #${docRef.id.slice(-6)}`
-          );
-        }
-      } catch (err) {
-        console.warn('No se pudo descontar inventario en venta POS:', err);
+      if (!misma) throw new Error('El identificador ya fue usado por una venta diferente.');
+      if (opcionesExtra?.anulacionPorVoz) {
+        await aplicarAnulacion(tx, docRef.id, registrado as VentaConTraza, datosVoz(opcionesExtra.anulacionPorVoz));
       }
-    })();
+      return docRef.id;
+    }
 
-    void consumirPorcionesEnPedido(tenantId, items, {
-      origen: 'pos',
-      referencia: docRef.id,
-    }).catch((err) => {
-      console.warn('No se pudo descontar porciones 86 en venta POS:', err);
-    });
-  }
+    const venta = { ...ventaBase };
+    if (opcionesExtra?.anulacionPorVoz) {
+      // Nunca se descontó esta venta offline. Registrar la anulación y su bitácora sin mover stock.
+      await aplicarAnulacion(tx, docRef.id, venta, datosVoz(opcionesExtra.anulacionPorVoz), undefined, true);
+      return docRef.id;
+    }
+    const aplicar = await prepararEfectosVenta(tx, venta, docRef.id, true);
+    aplicar();
+    tx.set(docRef, venta);
 
-  return docRef.id;
+    // Si la venta incluye cortesía o descuento comercial, emite registro inmutable de auditoría
+    if (typeof opcionesExtra?.descuento === 'number' && opcionesExtra.descuento > 0) {
+      const subtotalBruto = opcionesExtra.subtotal ?? total + opcionesExtra.descuento;
+      const esCortesia100 = total === 0 || opcionesExtra.descuento >= subtotalBruto;
+      await registrarEventoAuditoria({
+        negocioId: tenantId,
+        categoria: 'cortesia_descuento',
+        titulo: esCortesia100
+          ? `Cortesía 100% en Ticket #${docRef.id.slice(-6).toUpperCase()}`
+          : `Descuento Comercial en Ticket #${docRef.id.slice(-6).toUpperCase()}`,
+        descripcion: `Descuento de $${opcionesExtra.descuento.toLocaleString('es-CO')} aplicado en ${opcionesExtra.mesaNombre || 'Mostrador POS'}.`,
+        motivo: opcionesExtra.descuentoMotivo || (esCortesia100 ? 'Cortesía de la Casa (100%)' : 'Descuento comercial'),
+        montoImpacto: opcionesExtra.descuento,
+        responsableNombre: 'Cajero POS',
+        responsableRol: 'cajero',
+        entidadTipo: 'venta',
+        referenciaId: docRef.id,
+        detallesForenses: {
+          subtotalBruto,
+          descuentoCOP: opcionesExtra.descuento,
+          totalCobrado: total,
+          metodoPago,
+        },
+      }, tx);
+    }
+    return docRef.id;
+  };
+  return opcionesExtra?.transaccion ? registrar(opcionesExtra.transaccion) : runTransaction(db, registrar);
 }
 
 export async function getFotoTransferenciaObjectUrl(
@@ -247,14 +235,17 @@ export async function getFotoTransferenciaObjectUrl(
 /**
  * Anula una venta recién registrada por voz en el POS validando pertenencia al tenant.
  */
-export async function anularVentaPorVoz(ventaId: string, negocioId: string): Promise<void> {
-  const tenantId = requireTenantId(negocioId);
-  const ventaRef = doc(db, 'ventas', ventaId);
-  const snapshot = await getDoc(ventaRef);
-  if (!snapshot.exists() || snapshot.data().negocioId !== tenantId) {
-    throw new Error('La venta no pertenece al negocio activo');
-  }
-  await deleteDoc(ventaRef);
+export async function anularVentaPorVoz(ventaId: string, negocioId: string, usuarioNombre?: string): Promise<void> {
+  await anularVentaConAuditoria(negocioId, ventaId, datosVoz(usuarioNombre));
+}
+
+function datosVoz(usuarioNombre?: string): DatosAnulacionVenta {
+  return {
+    motivo: 'error_digitacion',
+    notas: 'Deshacer venta registrada por voz',
+    revertirStock: true,
+    usuarioNombre,
+  };
 }
 
 /**
@@ -269,15 +260,29 @@ export async function anularVentaConAuditoria(
 ): Promise<void> {
   const tenantId = requireTenantId(negocioId);
   const ventaRef = doc(db, 'ventas', ventaId);
-  const snapshot = await getDoc(ventaRef);
+  await runTransaction(db, async tx => {
+    const snapshot = await tx.get(ventaRef);
 
-  if (!snapshot.exists() || snapshot.data().negocioId !== tenantId) {
-    throw new Error('La venta no pertenece al negocio activo');
-  }
+    if (!snapshot.exists() || snapshot.data().negocioId !== tenantId) {
+      throw new Error('La venta no pertenece al negocio activo');
+    }
 
-  const ventaActual = snapshot.data() as Venta;
+    await aplicarAnulacion(tx, ventaId, snapshot.data() as VentaConTraza, datosAnulacion, catalogo);
+  });
+}
+
+async function aplicarAnulacion(
+  tx: Transaction,
+  ventaId: string,
+  ventaActual: VentaConTraza,
+  datosAnulacion: DatosAnulacionVenta,
+  catalogo?: { productos?: Producto[]; combos?: Combo[] },
+  anuladaAntesDelEnvio = false
+) {
+  const tenantId = ventaActual.negocioId;
+  const ventaRef = doc(db, 'ventas', ventaId);
   if (ventaActual.estado === 'anulada') {
-    throw new Error('La venta ya se encuentra anulada');
+    return;
   }
 
   const motivoFormateado = formatearMotivoAnulacion(
@@ -294,9 +299,33 @@ export async function anularVentaConAuditoria(
     revertirStock: Boolean(datosAnulacion.revertirStock),
   };
 
-  await updateDoc(ventaRef, updates);
+  if (anuladaAntesDelEnvio) {
+    tx.set(ventaRef, { ...ventaActual, ...updates, efectos: { consumos: [], porciones: [], lotes: [] } });
+  } else {
+    const aplicar = await prepararReversionVenta(tx, ventaActual, updates.revertirStock === true);
+    // Para ventas anteriores a la traza persistida se conserva el cálculo de recetas histórico.
+    const consumos = ventaActual.efectos?.consumos ?? calcularConsumoInsumos(
+      ventaActual.items, catalogo?.productos ?? await getProductos(tenantId),
+      catalogo?.combos ?? await getCombos(tenantId), {
+        canalServicio: resolverCanalServicio(ventaActual.tipoEntrega, ventaActual.tipoServicio),
+        incluirEmpaques: true,
+      }
+    );
+    if (datosAnulacion.revertirStock) {
+      await revertirStockInsumosPorVenta(tenantId, consumos,
+        'Reversión por anulación Venta #' + ventaId.slice(-6), tx, ventaActual.efectos?.lotes);
+    } else {
+      await registrarMermaPorAnulacionSinReversion(tenantId, consumos,
+        'Merma por anulación Venta #' + ventaId.slice(-6), {
+          motivoAnulacion: datosAnulacion.motivo, responsable: datosAnulacion.usuarioNombre,
+          ventaId, notas: datosAnulacion.notas,
+        }, tx);
+    }
+    aplicar();
+    tx.update(ventaRef, updates);
+  }
 
-  registrarEventoAuditoriaSilencioso({
+  await registrarEventoAuditoria({
     negocioId: tenantId,
     categoria: 'anulacion_venta',
     titulo: `Venta Anulada #${ventaId.slice(-6).toUpperCase()}`,
@@ -313,52 +342,7 @@ export async function anularVentaConAuditoria(
       revertirStock: Boolean(datosAnulacion.revertirStock),
       notas: (datosAnulacion.notas || '').trim(),
     },
-  });
-
-  // Reversión opcional de stock o registro contable de merma en P&L/Kardex
-  if (ventaActual.items && ventaActual.items.length > 0) {
-    try {
-      const prods = catalogo?.productos || (await getProductos(tenantId));
-      const cmbs = catalogo?.combos || (await getCombos(tenantId));
-      const canalServicio = resolverCanalServicio(ventaActual.tipoEntrega, ventaActual.tipoServicio);
-      const consumos = calcularConsumoInsumos(ventaActual.items, prods, cmbs, {
-        canalServicio,
-        incluirEmpaques: true,
-      });
-      if (consumos.length > 0) {
-        if (datosAnulacion.revertirStock) {
-          await revertirStockInsumosPorVenta(
-            tenantId,
-            consumos,
-            `Reversión por anulación Venta #${ventaId.slice(-6)}`
-          );
-        } else {
-          await registrarMermaPorAnulacionSinReversion(
-            tenantId,
-            consumos,
-            `Merma por anulación Venta #${ventaId.slice(-6)}`,
-            {
-              motivoAnulacion: datosAnulacion.motivo,
-              responsable: datosAnulacion.usuarioNombre || 'Administrador',
-              ventaId,
-              notas: datosAnulacion.notas,
-            }
-          );
-        }
-      }
-    } catch (err) {
-      console.warn('No se pudo procesar inventario en anulación de venta:', err);
-    }
-  }
-
-  // Reversión de historial de cliente si aplica
-  if (ventaActual.clienteTelefono) {
-    try {
-      await revertirCompraCliente(tenantId, ventaActual.clienteTelefono, ventaActual.total);
-    } catch (err) {
-      console.warn('No se pudo revertir compra de cliente en anulación:', err);
-    }
-  }
+  }, tx);
 }
 
 /**
@@ -382,12 +366,13 @@ export async function getSarinOperationalSnapshot(
     orderBy('fecha', 'desc')
   );
 
-  const [ventasSnap, cajaHoy, todosGastos, domiciliosActivos, movimientosCajaHoy] = await Promise.all([
+  const [ventasSnap, cajaHoy, todosGastos, domiciliosActivos, movimientosCajaHoy, abonos] = await Promise.all([
     getDocs(ventasQuery).catch(() => null),
     getCajaHoy(tenantId).catch(() => null),
     getTodosGastos(tenantId).catch(() => []),
     getDomiciliosActivos(tenantId).catch(() => []),
     getMovimientosCajaHoy(tenantId).catch(() => []),
+    getAbonosCartera(tenantId, inicioHoy, finHoy),
   ]);
 
   let ventasHoyTotal = 0;
@@ -404,11 +389,16 @@ export async function getSarinOperationalSnapshot(
       ventasHoyTotal += monto;
       ventasHoyCantidad += 1;
       if (data.metodoPago === 'efectivo') {
-        ventasEfectivoHoy += monto;
+        ventasEfectivoHoy += recaudoVenta(data, saleDoc.id);
       } else if (data.metodoPago === 'transferencia') {
-        ventasTransferenciaHoy += monto;
+        ventasTransferenciaHoy += recaudoVenta(data, saleDoc.id);
       }
     });
+  }
+
+  for (const abono of abonos) {
+    if (abono.metodoPago === 'efectivo') ventasEfectivoHoy += abono.monto;
+    else ventasTransferenciaHoy += abono.monto;
   }
 
   const gastosHoy = todosGastos

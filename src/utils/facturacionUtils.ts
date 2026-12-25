@@ -1,3 +1,4 @@
+import { recaudoVenta } from './recaudo';
 import type {
   AlertasResolucionConfig,
   ComprobanteZ,
@@ -102,6 +103,13 @@ export function calcularAlertaResolucion(
 
   const diasMinimos = alertasConfig?.diasAnticipacionVencimiento ?? 30;
   const foliosMinimos = alertasConfig?.consecutivosMinimosRestantes ?? 100;
+
+  if (!Number.isFinite(diasRestantes) || !resolucion.numeroResolucion) {
+    return {
+      estado: 'agotada', diasRestantes: 0, foliosRestantes: 0, porcentajeFoliosUsados: 0,
+      color: 'amarillo', mensaje: 'Configura la resolución antes de habilitar los folios.', requiereAtencion: true,
+    };
+  }
 
   if (diasRestantes < 0) {
     return {
@@ -208,9 +216,9 @@ export function generarComprobanteZ(
     totalVentasNetas += netoVenta;
 
     if (venta.metodoPago === 'efectivo') {
-      totalEfectivo += venta.total;
+      totalEfectivo += recaudoVenta(venta);
     } else {
-      totalTransferencia += venta.total;
+      totalTransferencia += recaudoVenta(venta);
     }
 
     // Discriminación impositiva
@@ -272,8 +280,8 @@ export function generarComprobanteZ(
     prefijo,
     rangoInicial: minConsecutivo,
     rangoFinal: maxConsecutivo,
-    consecutivoInicialTexto: formatearConsecutivoFiscal(prefijo, minConsecutivo),
-    consecutivoFinalTexto: formatearConsecutivoFiscal(prefijo, maxConsecutivo),
+    consecutivoInicialTexto: numerosConsecutivos.length ? formatearConsecutivoFiscal(prefijo, minConsecutivo) : 'Sin folio',
+    consecutivoFinalTexto: numerosConsecutivos.length ? formatearConsecutivoFiscal(prefijo, maxConsecutivo) : 'Sin folio',
     totalDocumentosEmitidos: ventasValidas.length,
     totalDocumentosAnulados: ventasAnuladas.length,
     totalVentasBrutas,
@@ -361,7 +369,7 @@ export function generarComprobanteZCsv(
 
   lineas.push('COMPROBANTE Z DIARIO DE CORTE FISCAL POS');
   lineas.push(`"Razón Social";"${config.razonSocial}"`);
-  lineas.push(`"NIT";"${config.nit}-${config.dv || '0'}"`);
+  lineas.push(`"NIT";"${config.nit || 'Sin configurar'}${config.dv ? '-' + config.dv : ''}"`);
   lineas.push(`"Régimen Fiscal";"${config.regimenFiscal}"`);
   lineas.push(`"Resolución DIAN";"${comprobante.resolucionNumero}"`);
   lineas.push(`"Fecha de Corte";"${comprobante.fechaCorte}"`);
@@ -421,31 +429,31 @@ export function generarHistorialPosCsv(
 
   lineas.push('HISTORIAL DE DOCUMENTOS EQUIVALENTES POS - LA PARADA');
   lineas.push(`"Razón Social";"${config.razonSocial}"`);
-  lineas.push(`"NIT";"${config.nit}-${config.dv || '0'}"`);
+  lineas.push(`"NIT";"${config.nit || 'Sin configurar'}${config.dv ? '-' + config.dv : ''}"`);
   lineas.push(`"Resolución DIAN";"${config.resolucion.numeroResolucion}"`);
   lineas.push(`"Fecha de Exportación";"${new Date().toISOString()}"`);
   lineas.push('');
   lineas.push(
-    'CONSECUTIVO_POS;FECHA_HORA;CLIENTE;TIPO_ENTREGA;METODO_PAGO;SUBTOTAL_BRUTO;DESCUENTO;BASE_GRAVABLE;VALOR_IMPUESTO;TARIFA_PCT;PROPINA;TOTAL_COBRADO;ESTADO'
+    'CONSECUTIVO_POS;FECHA_HORA;CLIENTE;TIPO_ENTREGA;METODO_PAGO;SUBTOTAL_BRUTO;DESCUENTO;BASE_GRAVABLE;VALOR_IMPUESTO;TARIFA_PCT;PROPINA;TOTAL_VENTA;TOTAL_COBRADO;ESTADO'
   );
 
   for (const venta of ventas) {
-    const consecutivo = venta.consecutivoFiscal || `#${venta.id.slice(-6).toUpperCase()}`;
+    const consecutivo = venta.consecutivoFiscal || 'Provisional ' + venta.id;
     const fecha = venta.fecha ? new Date(venta.fecha.toMillis()).toLocaleString('es-CO') : 'Sin fecha';
     const cliente = (venta.clienteNombre || 'Consumidor Final').replace(/"/g, '""');
     const entrega = venta.tipoEntrega || 'mostrador';
     const pago = venta.metodoPago;
     const subtotal = venta.subtotal ?? venta.total;
     const descuento = venta.descuento ?? 0;
-    const base = venta.baseGravable ?? (subtotal - descuento);
-    const impuesto = venta.valorImpuesto ?? 0;
-    const tarifa = venta.tarifaImpuesto ?? config.tarifaDefault.porcentaje;
+    const base = venta.baseGravable ?? '';
+    const impuesto = venta.valorImpuesto ?? '';
+    const tarifa = venta.tarifaImpuesto ?? '';
     const propina = venta.propina ?? 0;
-    const total = venta.total;
+    const total = venta.estado === 'anulada' ? 0 : recaudoVenta(venta);
     const estado = venta.estado || 'completada';
 
     lineas.push(
-      `"${consecutivo}";"${fecha}";"${cliente}";"${entrega}";"${pago}";${subtotal};${descuento};${base};${impuesto};${tarifa};${propina};${total};"${estado}"`
+      `"${consecutivo}";"${fecha}";"${cliente}";"${entrega}";"${pago}";${subtotal};${descuento};${base};${impuesto};${tarifa};${propina};${venta.total};${total};"${estado}"`
     );
   }
 
@@ -480,39 +488,32 @@ export function getConfiguracionFiscalDefault(
   negocioId: string,
   nombreNegocio: string = 'LA PARADA'
 ): ConfiguracionFiscal {
-  const anioActual = new Date().getFullYear();
   return {
     negocioId,
-    habilitado: true,
-    razonSocial: `${nombreNegocio.toUpperCase()} GASTRONOMÍA ARTESANAL S.A.S.`,
+    habilitado: false,
+    razonSocial: '',
     nombreComercial: nombreNegocio.toUpperCase(),
-    nit: '901.845.123',
-    dv: '5',
+    nit: '',
+    dv: '',
     tipoDocumentoIdentidad: 'NIT',
-    regimenFiscal: 'responsable_inc',
-    responsabilidad: 'Responsable de Impuesto Nacional al Consumo (INC 8%)',
-    direccionFiscal: 'Av. 0 # 10-20, Barrio La Playa',
-    municipio: 'Cúcuta',
-    departamento: 'Norte de Santander',
-    telefonoContacto: '310 123 4567',
-    correoFiscal: 'facturacion@laparada.com',
-    leyendaFiscal:
-      'Documento Equivalente Electrónico POS expedido conforme al Decreto 358 de 2020 y Resolución DIAN vigente.',
-    tarifaDefault: {
-      tipo: 'inc',
-      porcentaje: 8,
-      nombre: 'Impuesto Nacional al Consumo (INC 8%)',
-    },
+    regimenFiscal: 'no_responsable',
+    responsabilidad: '',
+    direccionFiscal: '',
+    municipio: '',
+    departamento: '',
+    telefonoContacto: '',
+    correoFiscal: '',
+    leyendaFiscal: '',
+    tarifaDefault: { tipo: 'ninguno', porcentaje: 0, nombre: 'Por configurar' },
     preciosIncluyenImpuesto: true,
     resolucion: {
-      numeroResolucion: '18764089123456',
-      fechaExpedicion: `${anioActual}-01-15`,
-      fechaVencimiento: `${anioActual + 1}-01-15`,
+      numeroResolucion: '',
+      fechaExpedicion: '',
+      fechaVencimiento: '',
       prefijo: 'POS',
       rangoInicial: 1,
-      rangoFinal: 10000,
+      rangoFinal: 0,
       consecutivoActual: 1,
-      vigenciaMeses: 12,
     },
     alertas: {
       diasAnticipacionVencimiento: 30,

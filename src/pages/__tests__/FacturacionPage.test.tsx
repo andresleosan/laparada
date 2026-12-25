@@ -113,8 +113,8 @@ vi.mock('@/hooks/useFacturacion', () => ({
   }),
 }));
 
-vi.mock('@/services/ventasService', () => ({
-  getVentasRecientes: vi.fn().mockResolvedValue([]),
+vi.mock('@/services/facturacionService', () => ({
+  getVentasDiaFiscal: vi.fn().mockResolvedValue([]),
 }));
 
 describe('FacturacionPage', () => {

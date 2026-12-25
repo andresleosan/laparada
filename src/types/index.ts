@@ -248,6 +248,7 @@ export interface Venta {
   numeroTurno?: string;    // Número de turno asociado (ej: "K-015")
   tipoServicio?: 'salon' | 'para_llevar' | 'domicilio'; // Modalidad de consumo
   costoEmpaque?: number;   // En COP, costo calculado de empaques y desechables consumidos en la venta
+  emisionFiscal?: import('./facturacion').DatosFiscalesTicket;
   consecutivoFiscal?: string; // Número oficial consecutivo DIAN (ej: "POS-00154")
   baseGravable?: number;   // En COP, base gravable calculada antes de impuesto
   valorImpuesto?: number;  // En COP, valor del impuesto liquidado (INC o IVA)

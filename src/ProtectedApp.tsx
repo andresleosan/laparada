@@ -1,12 +1,15 @@
-import { Suspense, lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { recordarCaja } from '@/utils/sesionCaja';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { NegocioProvider, useNegocio } from '@/context/NegocioContext';
+import { getAdminRouteMeta, rutaOperativaPermitida } from '@/components/layout/adminNavigation';
 import { AdminShell } from '@/components/layout/AdminShell';
 import { LoginPage } from '@/pages/LoginPage';
 import { canAccessAdmin } from '@/security/adminAuthorization';
 import { auth } from '@/services/firebase';
 
+const CajaSinRed = lazy(() => import('@/pages/CajaSinRed'));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((module) => ({ default: module.DashboardPage })));
 const POSPage = lazy(() => import('@/pages/POSPage').then((module) => ({ default: module.POSPage })));
 const ProductosPage = lazy(() => import('@/pages/ProductosPage').then((module) => ({ default: module.ProductosPage })));
@@ -72,6 +75,28 @@ function ProtectedLayout() {
     usuarioNegocio,
   } = useNegocio();
 
+  const { pathname } = useLocation();
+  const { negocioActual } = useNegocio();
+  useEffect(() => {
+    if (authLoading || cargandoNegocio) return;
+    if (!user || !usuarioNegocio?.activo || estadoAprobacion !== 'activo'
+      || !['admin', 'superadmin', 'cajero'].includes(usuarioNegocio.rol)) {
+      recordarCaja(null);
+      return;
+    }
+    if (pathname !== '/pos' || !navigator.onLine || user.uid !== identidadResueltaUid) return;
+    let actual = true;
+    const renovar = () => {
+      if (!navigator.onLine) return;
+      void user.getIdTokenResult().then(result => {
+        if (actual) recordarCaja({ uid: user.uid, negocioId: negocioActual.id, vence: Date.parse(result.expirationTime) });
+      }).catch(() => { if (actual) recordarCaja(null); });
+    };
+    renovar();
+    const timer = setInterval(renovar, 240000);
+    return () => { actual = false; clearInterval(timer); };
+  }, [user, authLoading, cargandoNegocio, identidadResueltaUid, negocioActual.id, usuarioNegocio, estadoAprobacion, pathname]);
+
   if (
     authLoading
     || cargandoNegocio
@@ -98,6 +123,10 @@ function ProtectedLayout() {
   const isAdmin = esSuperAdmin || usuarioNegocio?.rol === 'admin';
   const isCourier = usuarioNegocio?.rol === 'domiciliario';
   const isCook = usuarioNegocio?.rol === 'cocinero';
+
+  if (!esSuperAdmin && !rutaOperativaPermitida(getAdminRouteMeta(pathname).path, usuarioNegocio?.rol)) {
+    return <Navigate to={isCourier ? '/repartidor' : '/cocina'} replace />;
+  }
 
   const defaultHome = isCourier
     ? <Navigate to="/repartidor" replace />
@@ -277,11 +306,13 @@ function ProtectedRouter() {
 }
 
 export default function ProtectedApp() {
+  const [reapertura] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false && location.pathname === '/pos');
   return (
     <AuthProvider>
-      <NegocioProvider>
-        <ProtectedRouter />
-      </NegocioProvider>
+      {reapertura ? <Suspense fallback={<LoadingSpinner />}><CajaSinRed /></Suspense> :
+        <NegocioProvider>
+          <ProtectedRouter />
+        </NegocioProvider>}
     </AuthProvider>
   );
 }

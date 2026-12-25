@@ -74,6 +74,7 @@ import { calcularCostoEmpaquesPedido } from '@/utils/empaquesUtils';
 import type { CanalEmpaque } from '@/types';
 
 interface CarritoProps {
+  transferenciaActiva?: boolean;
   items: ItemVenta[];
   onActualizarItems: Dispatch<SetStateAction<ItemVenta[]>>;
   onRegistrarVenta: (
@@ -218,6 +219,7 @@ export function ComprobanteTransferenciaField({
 }
 
 export function Carrito({
+  transferenciaActiva = false,
   items,
   onActualizarItems,
   onRegistrarVenta,
@@ -425,7 +427,12 @@ export function Carrito({
     excedenteAPagar > 0 &&
     !esMontoSuficiente(excedenteAPagar, Number(montoRecibido) || 0, metodoPago);
 
+  const transferenciaBloqueada = excedenteAPagar > 0 && metodoPago === 'transferencia' && !transferenciaActiva;
   const handleRegistrarVenta = async () => {
+    if (transferenciaBloqueada) {
+      setError('No se ha verificado una cuenta receptora activa.');
+      return;
+    }
     if (items.length === 0) {
       setError('El carrito está vacío');
       return;
@@ -1127,7 +1134,11 @@ export function Carrito({
             onChange={(e) => setMetodoPago(e.target.value as MetodoPago)}
             options={[
               { value: 'efectivo', label: 'Efectivo' },
-              { value: 'transferencia', label: 'Transferencia manual' },
+              {
+                value: 'transferencia',
+                label: transferenciaActiva ? 'Transferencia manual' : 'Transferencia no disponible',
+                disabled: !transferenciaActiva,
+              },
             ]}
             disabled={loading}
           />
@@ -1246,6 +1257,11 @@ export function Carrito({
           </>
         )}
 
+        {transferenciaBloqueada && (
+          <p role="alert" className="text-sm text-amber-300">
+            Revisa la conexión y la cuenta receptora en Transferencias o selecciona efectivo.
+          </p>
+        )}
         {/* Campo de foto para transferencia */}
         {excedenteAPagar > 0 && metodoPago === 'transferencia' && tipoEntrega === 'mostrador' && (
           <ComprobanteTransferenciaField
@@ -1337,7 +1353,7 @@ export function Carrito({
           onClick={handleRegistrarVenta}
           fullWidth
           loading={loading}
-          disabled={loading || items.length === 0}
+          disabled={loading || items.length === 0 || transferenciaBloqueada}
           size="lg"
         >
           {loading

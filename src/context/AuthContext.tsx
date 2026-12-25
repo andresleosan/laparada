@@ -1,6 +1,7 @@
 // src/context/AuthContext.tsx
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, onAuthStateChanged, signOut } from 'firebase/auth';
+import { recordarCaja } from '@/utils/sesionCaja';
 import { auth } from '@/services/firebase';
 
 interface AuthContextType {
@@ -17,6 +18,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
+      recordarCaja(null);
       if (auth) {
         await signOut(auth);
       } else {
@@ -37,6 +39,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (!currentUser) recordarCaja(null);
       setUser(currentUser);
       setLoading(false);
     });

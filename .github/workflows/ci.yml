@@ -85,6 +85,15 @@ jobs:
             exit 1
           fi
 
+      - name: Restaurar ventas, cajas, stock y comprobantes sintéticos
+        run: pnpm run test:restauracion
+
+      - name: Instalar navegadores de ensayo
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Probar perfiles, desconexión y conciliación local
+        run: pnpm run test:turno
+
       - name: Chequeo de secretos de alta confianza
         shell: bash
         run: |

@@ -401,7 +401,7 @@ export function CajaTurnoPage() {
               {formatCOP(efectivoEsperadoTurno)}
             </p>
             <p className="mt-1 text-[11px] text-neutral-400">
-              Base {formatCOP(resumenDia.montoInicialCaja)} + Ventas {formatCOP(resumenDia.ventasEfectivo)}
+              Base {formatCOP(resumenDia.montoInicialCaja)} + Recaudo {formatCOP(resumenDia.ventasEfectivo)}
             </p>
           </Card>
 

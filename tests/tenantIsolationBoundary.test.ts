@@ -240,15 +240,18 @@ describe('frontera multi-tenant', () => {
     const cuentasBlock = firestoreRules.match(/match \/cuentas_mesas\/\{cuentaId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
     const domiciliosBlock = firestoreRules.match(/match \/domicilios\/\{domicilioId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
 
-    expect(mesasBlock).toContain('affectedKeys().hasOnly');
-    expect(mesasBlock).toContain("request.resource.data.estado in ['ocupada', 'por_cobrar']");
-    expect(cuentasBlock).toContain("request.resource.data.estado == 'abierta'");
-    expect(cuentasBlock).toContain('request.resource.data.total == 0');
-    expect(cuentasBlock).toContain("request.resource.data.estado in ['abierta', 'por_cobrar']");
-    expect(cuentasBlock).toContain('request.resource.data.total >= resource.data.total');
-    expect(cuentasBlock).toContain('affectedKeys().hasOnly');
-    expect(domiciliosBlock).toContain("request.resource.data.estado == 'pendiente'");
-    expect(domiciliosBlock).toContain('request.resource.data.total >= 0');
+    expect(mesasBlock).toContain("resource.data.estado == 'ocupada' && request.resource.data.estado == 'por_cobrar'");
+    expect(mesasBlock).toContain("affectedKeys().hasOnly(['estado','llamadoPendiente','actualizadoEn'])");
+    expect(cuentasBlock).toContain("resource.data.estado == 'abierta' && request.resource.data.estado == 'por_cobrar'");
+    expect(cuentasBlock).toContain("affectedKeys().hasOnly(['estado','actualizadoEn'])");
+    for (const block of [mesasBlock, cuentasBlock, domiciliosBlock]) {
+      expect(block).toContain('allow create: if canCreateTenantDocument();');
+    }
+    expect(domiciliosBlock).toContain('allow update: if canUpdateTenantDocument();');
+    const ronda = read('firebase-functions/src/orders/crearRondaMesaPublica.ts');
+    expect(ronda).toContain('enforceAppCheck: true');
+    expect(ronda).toContain('db.runTransaction');
+    expect(ronda).toContain('montoConfirmadoCOP');
 
     const zonasBlock = firestoreRules.match(/match \/configuraciones_zonas_domicilio\/\{negocioId\}\s*\{[\s\S]*?\n {4}\}/)?.[0] ?? '';
     expect(zonasBlock).toContain('request.resource.data.negocioId == negocioId');

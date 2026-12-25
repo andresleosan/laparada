@@ -48,8 +48,8 @@ export const NEGOCIO_LA_PARADA: Negocio = {
   slug: 'la-parada',
   propietarioEmail: SUPER_ADMIN_EMAIL,
   propietarioNombre: 'Andrés Sánchez',
-  telefono: '3001234567',
-  direccion: 'Calle Principal # 12-34',
+  telefono: '',
+  direccion: '',
   ciudad: 'Cúcuta',
   logoUrl: '/logo-96.jpg',
   estado: 'activo',
@@ -193,7 +193,9 @@ export async function getTodosNegocios(estado?: EstadoNegocio): Promise<Negocio[
       );
     }
     const snap = await getDocs(q);
-    const list = snap.docs.map((d) => ({ ...d.data(), id: d.id } as Negocio));
+    const list = snap.docs.map((d) => ({
+      ...(d.id === DEFAULT_NEGOCIO_ID ? NEGOCIO_LA_PARADA : {}), ...d.data(), id: d.id,
+    } as Negocio));
 
     // Incluir La Parada siempre en la lista
     if (!estado || estado === 'activo') {
@@ -488,7 +490,10 @@ export async function actualizarDatosNegocio(
       await updateDoc(negocioRef, payload);
     } catch (error) {
       if (tenantId === DEFAULT_NEGOCIO_ID && isNotFoundFirestoreError(error)) {
-        await setDoc(negocioRef, payload, { merge: true });
+        await setDoc(negocioRef, {
+          id: tenantId, slug: NEGOCIO_LA_PARADA.slug, nombre: NEGOCIO_LA_PARADA.nombre,
+          estado: 'activo', creadoEn: payload.actualizadoEn, ...payload,
+        }, { merge: true });
         return;
       }
       throw error;

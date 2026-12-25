@@ -8,6 +8,8 @@ import {
   where,
   limit,
   Timestamp,
+  doc,
+  type Transaction,
 } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { requireTenantId } from '@/security/tenantScope';
@@ -26,7 +28,8 @@ const COLECCION_BITACORA = 'bitacora_auditoria';
  * Las reglas de Firestore prohíben cualquier `update` o `delete` posterior sobre esta colección.
  */
 export async function registrarEventoAuditoria(
-  input: RegistrarEventoAuditoriaInput
+  input: RegistrarEventoAuditoriaInput,
+  tx?: Transaction
 ): Promise<string> {
   const tenantId = requireTenantId(input.negocioId);
   const titulo = (input.titulo || '').trim();
@@ -67,6 +70,11 @@ export async function registrarEventoAuditoria(
     huellaForense,
   };
 
+  if (tx) {
+    const ref = doc(collection(db, COLECCION_BITACORA));
+    tx.set(ref, payload);
+    return ref.id;
+  }
   const docRef = await addDoc(collection(db, COLECCION_BITACORA), payload);
   return docRef.id;
 }

@@ -28,6 +28,7 @@ import {
 } from '@/services/negociosService';
 import { registrarUsuarioParaNegocio } from '@/services/staffService';
 import { UsuarioNegocio } from '@/types/negocio';
+import { AlistamientoNegocio } from '@/components/admin/AlistamientoNegocio';
 import { NegocioQRCard } from '@/components/admin/NegocioQRCard';
 import { HorariosDisponibilidadCard } from '@/components/admin/HorariosDisponibilidadCard';
 
@@ -38,6 +39,7 @@ export function AdminSettingsPage() {
   const [tabActiva, setTabActiva] = useState<'usuarios' | 'negocio' | 'horarios'>('usuarios');
 
   // ================= ESTADOS DE USUARIOS DEL NEGOCIO =================
+  const [revisionNegocio, setRevisionNegocio] = useState(0);
   const [usuarios, setUsuarios] = useState<UsuarioNegocio[]>([]);
   const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
   const [modalCrearUsuario, setModalCrearUsuario] = useState(false);
@@ -110,6 +112,7 @@ export function AdminSettingsPage() {
       setNuevoPassword('');
       setNuevoRol('cajero');
       await cargarUsuarios();
+      setRevisionNegocio(r => r + 1);
     } catch (err: unknown) {
       createToast(err instanceof Error ? err.message : 'Error al crear usuario', 'error');
     } finally {
@@ -123,6 +126,7 @@ export function AdminSettingsPage() {
       await toggleUsuarioActivo(u.uid, !u.activo);
       createToast(`Usuario ${!u.activo ? 'activado' : 'desactivado'}`, 'success');
       await cargarUsuarios();
+      setRevisionNegocio(r => r + 1);
     } catch (err) {
       console.error('Error:', err);
       createToast('Error al actualizar estado del usuario', 'error');
@@ -144,6 +148,7 @@ export function AdminSettingsPage() {
       });
       createToast('Datos del negocio actualizados', 'success');
       await refrescarNegocio();
+      setRevisionNegocio(r => r + 1);
     } catch (err) {
       console.error('Error:', err);
       createToast('Error al guardar datos', 'error');
@@ -177,8 +182,17 @@ export function AdminSettingsPage() {
           </div>
         </div>
 
+        <AlistamientoNegocio
+          key={negocioActual.id + '-' + revisionNegocio}
+          negocioId={negocioActual.id}
+          abrirSeccion={seccion => {
+            setTabActiva(seccion);
+            requestAnimationFrame(() => document.getElementById('secciones-negocio')?.scrollIntoView({ block: 'start' }));
+          }}
+        />
+
         {/* Selector de Pestañas */}
-        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-neutral-800 bg-neutral-900 p-1 text-xs" role="group" aria-label="Sección de configuración">
+        <div id="secciones-negocio" className="grid grid-cols-3 gap-2 rounded-2xl border border-neutral-800 bg-neutral-900 p-1 text-xs" role="group" aria-label="Sección de configuración">
           <button
             type="button"
             onClick={() => setTabActiva('usuarios')}
@@ -526,7 +540,10 @@ export function AdminSettingsPage() {
           <HorariosDisponibilidadCard
             negocioId={negocioActual.id}
             configInicial={negocioActual.configHorarios}
-            onGuardado={refrescarNegocio}
+            onGuardado={async () => {
+              await refrescarNegocio();
+              setRevisionNegocio(r => r + 1);
+            }}
           />
         )}
 

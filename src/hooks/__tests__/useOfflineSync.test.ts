@@ -1,153 +1,65 @@
-// src/hooks/__tests__/useOfflineSync.test.ts
-import { describe, expect, it, beforeEach, vi } from 'vitest';
-import * as offlineSyncService from '@/services/offlineSyncService';
-import * as ventasService from '@/services/ventasService';
-import type { ItemVenta, VentaPendienteOffline } from '@/types';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import * as offline from '@/services/offlineSyncService';
+import { guardarCobro, type GuardarVentaParams } from '../useOfflineSync';
+import type { VentaPendienteOffline } from '@/types';
 
-describe('useOfflineSync hook logic', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  const dummyItem: ItemVenta = {
-    tipo: 'producto',
-    referenciaId: 'p1',
-    nombre: 'Panceroti de Pollo',
-    cantidad: 1,
-    precioUnitario: 8000,
-    subtotal: 8000,
+describe('guardarCobro en useOfflineSync', () => {
+  const parametros: GuardarVentaParams = {
+    items: [{
+      tipo: 'producto', referenciaId: 'p1', nombre: 'Panceroti de Pollo',
+      cantidad: 1, precioUnitario: 8000, subtotal: 8000,
+    }],
+    total: 8000,
+    metodoPago: 'efectivo',
+  };
+  const venta: VentaPendienteOffline = {
+    ...parametros, tipoEntrega: 'mostrador', id: 'off-1', negocioId: 'laparada',
+    fechaCreacion: '2026-11-03T11:00:00.000Z', estadoSync: 'pendiente', intentos: 0,
   };
 
-  it('guarda en la nube si navigator.onLine es true', async () => {
-    const spyRegistrar = vi
-      .spyOn(ventasService, 'registrarVenta')
-      .mockResolvedValue('venta-cloud-123');
-    const spyGuardarOffline = vi.spyOn(offlineSyncService, 'guardarVentaOffline');
-
-    // Simular que estamos online
-    Object.defineProperty(globalThis.navigator, 'onLine', {
-      value: true,
-      configurable: true,
-    });
-
-    const items = [dummyItem];
-    const total = 8000;
-    const metodoPago = 'efectivo' as const;
-
-    // Ejecutamos lógica equivalente a guardarVentaConFallback
-    let resultado;
-    if (navigator.onLine) {
-      try {
-        const ventaId = await ventasService.registrarVenta(
-          'laparada',
-          items,
-          total,
-          metodoPago,
-          undefined,
-          undefined,
-          undefined,
-          'mostrador'
-        );
-        resultado = { guardadoEn: 'nube' as const, ventaId };
-      } catch {
-        // Fallback
-      }
-    }
-
-    expect(spyRegistrar).toHaveBeenCalledTimes(1);
-    expect(spyGuardarOffline).not.toHaveBeenCalled();
-    expect(resultado).toEqual({ guardadoEn: 'nube', ventaId: 'venta-cloud-123' });
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.spyOn(offline, 'guardarVentaOffline').mockResolvedValue(venta);
+    vi.spyOn(offline, 'enviarVentaPendiente').mockResolvedValue('pos_laparada_off-1');
+    vi.spyOn(offline, 'eliminarVentaPendiente').mockResolvedValue();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it('hace fallback a cola local IndexedDB si la red falla en el registro', async () => {
-    vi.spyOn(ventasService, 'registrarVenta').mockRejectedValue(new Error('Network error'));
-    const dummyOfflineVenta: VentaPendienteOffline = {
-      id: 'off-1',
-      negocioId: 'laparada',
-      items: [dummyItem],
-      total: 8000,
-      metodoPago: 'efectivo',
-      tipoEntrega: 'mostrador',
-      fechaCreacion: '2026-11-03T11:00:00.000Z',
-      estadoSync: 'pendiente',
-      intentos: 0,
-    };
-
-    const spyGuardarOffline = vi
-      .spyOn(offlineSyncService, 'guardarVentaOffline')
-      .mockResolvedValue(dummyOfflineVenta);
-
-    Object.defineProperty(globalThis.navigator, 'onLine', {
-      value: true,
-      configurable: true,
-    });
-
-    let resultado;
-    if (navigator.onLine) {
-      try {
-        const ventaId = await ventasService.registrarVenta(
-          'laparada',
-          [dummyItem],
-          8000,
-          'efectivo',
-          undefined,
-          undefined,
-          undefined,
-          'mostrador'
-        );
-        resultado = { guardadoEn: 'nube' as const, ventaId };
-      } catch {
-        // Fallback offline
-        const ventaOffline = await offlineSyncService.guardarVentaOffline('laparada', {
-          items: [dummyItem],
-          total: 8000,
-          metodoPago: 'efectivo',
-          tipoEntrega: 'mostrador',
-        });
-        resultado = { guardadoEn: 'offline' as const, ventaOffline };
-      }
-    }
-
-    expect(spyGuardarOffline).toHaveBeenCalledTimes(1);
-    expect(resultado).toEqual({ guardadoEn: 'offline', ventaOffline: dummyOfflineVenta });
+  it('persiste el cobro antes del envío y solo lo retira después de confirmarlo', async () => {
+    expect(await guardarCobro('laparada', parametros)).toEqual({ guardadoEn: 'nube', ventaId: 'pos_laparada_off-1' });
+    expect(offline.guardarVentaOffline).toHaveBeenCalledBefore(vi.mocked(offline.enviarVentaPendiente));
+    expect(offline.enviarVentaPendiente).toHaveBeenCalledWith(venta);
+    expect(offline.enviarVentaPendiente).toHaveBeenCalledBefore(vi.mocked(offline.eliminarVentaPendiente));
+    expect(offline.eliminarVentaPendiente).toHaveBeenCalledWith(venta.id, venta.negocioId);
   });
 
-  it('guarda directamente en IndexedDB sin tocar Firestore si navigator.onLine es false', async () => {
-    const spyRegistrar = vi.spyOn(ventasService, 'registrarVenta');
-    const dummyOfflineVenta: VentaPendienteOffline = {
-      id: 'off-2',
-      negocioId: 'laparada',
-      items: [dummyItem],
-      total: 8000,
-      metodoPago: 'efectivo',
-      tipoEntrega: 'mostrador',
-      fechaCreacion: '2026-11-03T11:00:00.000Z',
-      estadoSync: 'pendiente',
-      intentos: 0,
-    };
+  it('una respuesta incierta conserva el mismo ID local sin volver a encolar', async () => {
+    vi.mocked(offline.enviarVentaPendiente).mockRejectedValueOnce({ code: 'deadline-exceeded' });
+    expect(await guardarCobro('laparada', parametros)).toEqual({ guardadoEn: 'offline', ventaOffline: venta });
+    expect(offline.guardarVentaOffline).toHaveBeenCalledTimes(1);
+    expect(offline.eliminarVentaPendiente).not.toHaveBeenCalled();
+  });
 
-    const spyGuardarOffline = vi
-      .spyOn(offlineSyncService, 'guardarVentaOffline')
-      .mockResolvedValue(dummyOfflineVenta);
+  it('guarda directamente en IndexedDB cuando el dispositivo no tiene red', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(await guardarCobro('laparada', parametros)).toEqual({ guardadoEn: 'offline', ventaOffline: venta });
+    expect(offline.enviarVentaPendiente).not.toHaveBeenCalled();
+    expect(offline.eliminarVentaPendiente).not.toHaveBeenCalled();
+  });
 
-    Object.defineProperty(globalThis.navigator, 'onLine', {
-      value: false,
-      configurable: true,
-    });
+  it('no informa un cobro exitoso si el servidor lo rechazó por falta de stock', async () => {
+    vi.mocked(offline.enviarVentaPendiente).mockRejectedValueOnce(new Error('Stock insuficiente'));
+    await expect(guardarCobro('laparada', parametros)).rejects.toThrow('Stock insuficiente');
+    expect(offline.eliminarVentaPendiente).toHaveBeenCalledWith(venta.id, venta.negocioId);
+  });
 
-    let resultado;
-    if (!navigator.onLine) {
-      const ventaOffline = await offlineSyncService.guardarVentaOffline('laparada', {
-        items: [dummyItem],
-        total: 8000,
-        metodoPago: 'efectivo',
-        tipoEntrega: 'mostrador',
-      });
-      resultado = { guardadoEn: 'offline' as const, ventaOffline };
-    }
-
-    expect(spyRegistrar).not.toHaveBeenCalled();
-    expect(spyGuardarOffline).toHaveBeenCalledTimes(1);
-    expect(resultado?.guardadoEn).toBe('offline');
+  it('un error de limpieza local tras el commit no vuelve a cobrar', async () => {
+    vi.mocked(offline.eliminarVentaPendiente).mockRejectedValueOnce(new Error('IndexedDB'));
+    expect(await guardarCobro('laparada', parametros)).toMatchObject({ guardadoEn: 'nube' });
+    expect(offline.enviarVentaPendiente).toHaveBeenCalledTimes(1);
+    expect(offline.guardarVentaOffline).toHaveBeenCalledTimes(1);
   });
 });

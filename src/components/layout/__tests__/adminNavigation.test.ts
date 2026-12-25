@@ -41,6 +41,17 @@ describe('adminNavigation', () => {
     expect(paths.includes('/admin-settings')).toBe(access.canConfigure);
   });
 
+  it('separa las tareas de cocina y reparto de la caja también en escritorio', () => {
+    for (const rol of [{isCook:true}, {isDelivery:true}]) {
+      const paths = getVisibleAdminNavigation({ isAdmin:false, isSuperAdmin:false, ...rol })
+        .flatMap(group => group.items.map(item=>item.path));
+      expect(paths).not.toContain('/caja');
+      expect(paths).not.toContain('/pos');
+      expect(paths).not.toContain('/ventas');
+      expect(paths).toContain(rol.isCook ? '/cocina' : '/repartidor');
+    }
+  });
+
   it('mantiene pocos destinos primarios en móvil y deja el resto para Más', () => {
     expect(getMobilePrimaryItems({ isAdmin: true, isSuperAdmin: false }).map((item) => item.path)).toEqual([
       '/admin',
@@ -56,14 +67,11 @@ describe('adminNavigation', () => {
     ]);
     expect(getMobilePrimaryItems({ isAdmin: false, isSuperAdmin: false, isDelivery: true }).map((item) => item.path)).toEqual([
       '/repartidor',
-      '/domicilios',
-      '/pedidos',
-      '/admin',
     ]);
     expect(getMobilePrimaryItems({ isAdmin: false, isSuperAdmin: false, isCook: true }).map((item) => item.path)).toEqual([
       '/cocina',
-      '/pedidos',
-      '/admin',
+      '/recetario',
+      '/bpm',
     ]);
   });
 

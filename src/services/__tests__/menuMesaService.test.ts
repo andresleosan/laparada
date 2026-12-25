@@ -1,3 +1,6 @@
+const enviar = vi.hoisted(() => vi.fn());
+vi.mock('firebase/functions', () => ({ httpsCallable: () => enviar }));
+vi.mock('@/services/firebase', () => ({ functions: {}, appCheckConfigured: true }));
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   enviarLlamadoMesero,
@@ -102,78 +105,25 @@ describe('menuMesaService', () => {
   });
 
   describe('enviarAutopedidoMesa', () => {
-    it('abre cuenta si no existe, agrega ronda a cocina y notifica', async () => {
-      const items = [{ tipo: 'producto' as const, referenciaId: 'p1', nombre: 'Burger', precioUnitario: 20000, cantidad: 1, subtotal: 20000 }];
-
-      const ronda = await enviarAutopedidoMesa({
-        negocioId: 'laparada',
-        mesaId: 'm_1',
-        mesaNumero: 1,
-        mesaNombre: 'Mesa 1',
-        items,
-        clienteNombre: 'Comensal Móvil',
-        notas: 'Bien tostado el pan',
+    const input = {
+      negocioId: 'laparada', mesaId: 'm_4', mesaNumero: 4, mesaNombre: 'Mesa 4',
+      idempotencyKey: 'id-1234567890-123456', clienteNombre: 'Andrés',
+      items: [{ tipo: 'producto' as const, referenciaId: 'p1', cantidad: 1, nombre: 'Burger', precioUnitario: 20000, subtotal: 20000 }],
+    };
+    it('delega apertura y ronda al servidor sin enviar precios ni identificador de cuenta', async () => {
+      enviar.mockResolvedValueOnce({ data: { id: 'ronda1' } });
+      const ronda = await enviarAutopedidoMesa({ ...input, cuentaId: 'seleccion-ajena' });
+      expect(ronda.id).toBe('ronda1');
+      expect(enviar).toHaveBeenCalledWith({
+        negocioId: 'laparada', mesaId: 'm_4', idempotencyKey: input.idempotencyKey, clienteNombre: 'Andrés',
+        items: [{ tipo: 'producto', referenciaId: 'p1', cantidad: 1 }], montoConfirmadoCOP: 20000,
       });
-
-      expect(ronda.id).toBe('ronda_1_test');
-      expect(mesasService.abrirCuentaMesa).toHaveBeenCalledWith(
-        'laparada',
-        expect.objectContaining({
-          mesaId: 'm_1',
-          clienteNombre: 'Comensal Móvil',
-        })
-      );
-      expect(mesasService.agregarRondaACuenta).toHaveBeenCalledWith(
-        'laparada',
-        'cuenta_creada_999',
-        expect.objectContaining({
-          items,
-          enviarAKDS: true,
-        })
-      );
-      expect(notificacionesService.crearNotificacion).toHaveBeenCalledWith(
-        'laparada',
-        expect.objectContaining({
-          modulo: 'salon',
-          tipo: 'autopedido_mesa',
-          titulo: 'Mesa 1 · Nuevo Autopedido Digital',
-        })
-      );
-    });
-
-    it('reutiliza cuenta existente si ya está abierta', async () => {
-      const items = [{ tipo: 'producto' as const, referenciaId: 'p1', nombre: 'Burger', precioUnitario: 20000, cantidad: 2, subtotal: 40000 }];
-
-      await enviarAutopedidoMesa({
-        negocioId: 'laparada',
-        mesaId: 'm_1',
-        mesaNumero: 1,
-        mesaNombre: 'Mesa 1',
-        cuentaId: 'cta_ya_abierta_123',
-        items,
-      });
-
       expect(mesasService.abrirCuentaMesa).not.toHaveBeenCalled();
-      expect(mesasService.agregarRondaACuenta).toHaveBeenCalledWith(
-        'laparada',
-        'cta_ya_abierta_123',
-        expect.objectContaining({
-          items,
-          enviarAKDS: true,
-        })
-      );
+      expect(mesasService.agregarRondaACuenta).not.toHaveBeenCalled();
     });
-
-    it('lanza error si los ítems son inválidos', async () => {
-      await expect(
-        enviarAutopedidoMesa({
-          negocioId: 'laparada',
-          mesaId: 'm_1',
-          mesaNumero: 1,
-          mesaNombre: 'Mesa 1',
-          items: [],
-        })
-      ).rejects.toThrow('Debes seleccionar al menos un producto');
+    it('rechaza un carrito vacío antes de llamar a la función', async () => {
+      await expect(enviarAutopedidoMesa({ ...input, items: [] })).rejects.toThrow();
+      expect(enviar).not.toHaveBeenCalled();
     });
   });
 });

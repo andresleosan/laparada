@@ -1,4 +1,9 @@
+import type { MovimientoCartera } from '@/types';
+import { esAbono, recaudoVenta } from './recaudo';
 export interface AdminReportSale {
+  anticipoAplicado?: number;
+  montoBonoRedimido?: number;
+  montoExcedentePagado?: number;
   total: number;
   metodoPago: string;
   items?: Array<{ nombre: string; cantidad: number }>;
@@ -66,15 +71,17 @@ export function getAdminSalesPeriodRange(period: AdminSalesPeriod, now = new Dat
 
 export function buildAdminReportSummary(
   sales: AdminReportSale[],
-  expenses: AdminReportExpense[]
+  expenses: AdminReportExpense[],
+  abonos: MovimientoCartera[] = []
 ): AdminReportSummary {
   const validSales = sales.filter((sale) => sale.estado !== 'anulada');
   const cancelledSales = sales.filter((sale) => sale.estado === 'anulada');
 
   const totalVentas = validSales.reduce((sum, sale) => sum + safeAmount(sale.total), 0);
+  const carteraEfectivo = abonos.reduce((s, m) => s + (esAbono(m) && m.metodoPago === 'efectivo' ? m.monto : 0), 0);
   const ventasEfectivo = validSales
     .filter((sale) => sale.metodoPago === 'efectivo')
-    .reduce((sum, sale) => sum + safeAmount(sale.total), 0);
+    .reduce((sum, sale) => sum + recaudoVenta({ ...sale, total: safeAmount(sale.total) }), carteraEfectivo);
   const totalGastos = expenses.reduce((sum, expense) => sum + safeAmount(expense.monto), 0);
   const products = new Map<string, number>();
 

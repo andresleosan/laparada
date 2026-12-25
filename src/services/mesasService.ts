@@ -4,6 +4,8 @@ import {
   getDoc,
   getDocs,
   addDoc,
+  runTransaction,
+  type Transaction,
   updateDoc,
   deleteDoc,
   query,
@@ -273,59 +275,62 @@ export async function abrirCuentaMesa(
 ): Promise<string> {
   const tenantId = requireTenantId(negocioId);
   const mesaRef = doc(db, 'mesas', params.mesaId);
-  const mesaSnap = await getDoc(mesaRef);
+  const cuentaDocRef = doc(collection(db, 'cuentas_mesas'));
+  return runTransaction(db, async tx => {
+    const mesaSnap = await tx.get(mesaRef);
 
-  if (!mesaSnap.exists() || mesaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La mesa no pertenece al negocio activo.');
-  }
+    if (!mesaSnap.exists() || mesaSnap.data()?.negocioId !== tenantId) {
+      throw new Error('La mesa no pertenece al negocio activo.');
+    }
 
-  const mesaData = mesaSnap.data() as Mesa;
-  if (mesaData.estado === 'ocupada' || mesaData.estado === 'por_cobrar') {
-    throw new Error('La mesa ya se encuentra ocupada con una cuenta abierta.');
-  }
+    const mesaData = mesaSnap.data() as Mesa;
+    if (mesaData.estado !== 'libre' || mesaData.cuentaActivaId) {
+      throw new Error('La mesa ya se encuentra ocupada con una cuenta abierta.');
+    }
 
-  const ahora = Timestamp.now();
-  const comensales = Math.max(1, Math.floor(Number(params.comensales) || 1));
-  const meseroNombre = params.meseroNombre?.trim() || params.mesero?.trim() || undefined;
-  const meseroId = params.meseroId?.trim() || undefined;
-  const clienteNombre = params.clienteNombre?.trim() || undefined;
-  const clienteTelefono = params.clienteTelefono?.trim() || undefined;
-  const notas = params.notas?.trim() || undefined;
+    const ahora = Timestamp.now();
+    const comensales = Math.max(1, Math.floor(Number(params.comensales) || 1));
+    const meseroNombre = params.meseroNombre?.trim() || params.mesero?.trim() || undefined;
+    const meseroId = params.meseroId?.trim() || undefined;
+    const clienteNombre = params.clienteNombre?.trim() || undefined;
+    const clienteTelefono = params.clienteTelefono?.trim() || undefined;
+    const notas = params.notas?.trim() || undefined;
 
-  // 1. Crear documento en cuentas_mesas
-  const nuevaCuenta: Omit<CuentaMesa, 'id'> = {
-    mesaId: params.mesaId,
-    mesaNumero: mesaData.numero,
-    mesaNombre: mesaData.nombre,
-    negocioId: tenantId,
-    estado: 'abierta',
-    comensales,
-    ...(meseroNombre ? { mesero: meseroNombre, meseroNombre } : {}),
-    ...(meseroId ? { meseroId } : {}),
-    ...(clienteNombre ? { clienteNombre } : {}),
-    ...(clienteTelefono ? { clienteTelefono } : {}),
-    ...(notas ? { notas } : {}),
-    rondas: [],
-    items: [],
-    total: 0,
-    apertura: ahora,
-  };
+    // 1. Crear documento en cuentas_mesas
+    const nuevaCuenta: Omit<CuentaMesa, 'id'> = {
+      mesaId: params.mesaId,
+      mesaNumero: mesaData.numero,
+      mesaNombre: mesaData.nombre,
+      negocioId: tenantId,
+      estado: 'abierta',
+      comensales,
+      ...(meseroNombre ? { mesero: meseroNombre, meseroNombre } : {}),
+      ...(meseroId ? { meseroId } : {}),
+      ...(clienteNombre ? { clienteNombre } : {}),
+      ...(clienteTelefono ? { clienteTelefono } : {}),
+      ...(notas ? { notas } : {}),
+      rondas: [],
+      items: [],
+      total: 0,
+      apertura: ahora,
+    };
 
-  const cuentaDocRef = await addDoc(collection(db, 'cuentas_mesas'), nuevaCuenta);
+    tx.set(cuentaDocRef, nuevaCuenta);
 
-  // 2. Actualizar estado de la mesa
-  await updateDoc(mesaRef, {
-    estado: 'ocupada',
-    cuentaActivaId: cuentaDocRef.id,
-    comensales,
-    ...(meseroNombre ? { mesero: meseroNombre, meseroNombre } : {}),
-    ...(meseroId ? { meseroId } : {}),
-    totalActual: 0,
-    apertura: ahora,
-    actualizadoEn: ahora,
+    // 2. Actualizar estado de la mesa
+    tx.update(mesaRef, {
+      estado: 'ocupada',
+      cuentaActivaId: cuentaDocRef.id,
+      comensales,
+      ...(meseroNombre ? { mesero: meseroNombre, meseroNombre } : {}),
+      ...(meseroId ? { meseroId } : {}),
+      totalActual: 0,
+      apertura: ahora,
+      actualizadoEn: ahora,
+    });
+
+    return cuentaDocRef.id;
   });
-
-  return cuentaDocRef.id;
 }
 
 /**
@@ -379,6 +384,7 @@ export async function agregarRondaACuenta(
     items: ItemVenta[];
     notas?: string;
     enviarAKDS?: boolean;
+    idempotencyKey?: string;
     alergiasComensal?: AlergiasComensal;
   }
 ): Promise<RondaComanda> {
@@ -388,80 +394,93 @@ export async function agregarRondaACuenta(
   }
 
   const cuentaRef = doc(db, 'cuentas_mesas', cuentaId);
-  const cuentaSnap = await getDoc(cuentaRef);
+  const domRef = doc(collection(db, 'domicilios'));
+  const rondaId = params.idempotencyKey || domRef.id;
+  return runTransaction(db, async tx => {
+    const cuentaSnap = await tx.get(cuentaRef);
 
-  if (!cuentaSnap.exists() || cuentaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La cuenta no pertenece al negocio activo.');
-  }
+    if (!cuentaSnap.exists() || cuentaSnap.data()?.negocioId !== tenantId) {
+      throw new Error('La cuenta no pertenece al negocio activo.');
+    }
 
-  const cuenta = cuentaSnap.data() as CuentaMesa;
-  if (cuenta.estado === 'cobrada' || cuenta.estado === 'cancelada') {
-    throw new Error('No se pueden agregar rondas a una cuenta cerrada o cancelada.');
-  }
+    const cuenta = cuentaSnap.data() as CuentaMesa;
+    const anterior = cuenta.rondas?.find(ronda => ronda.id === rondaId);
+    if (anterior) return anterior;
+    const mesaRef = doc(db, 'mesas', cuenta.mesaId);
+    const mesa = (await tx.get(mesaRef)).data();
+    if (!mesa || mesa.negocioId !== tenantId || mesa.cuentaActivaId !== cuentaId || mesa.estado !== 'ocupada' || cuenta.estado !== 'abierta') {
+      throw new Error('No se pueden agregar rondas a una cuenta cerrada o cancelada.');
+    }
 
-  const ahora = Timestamp.now();
-  const rondasActuales = cuenta.rondas || [];
-  const numeroRonda = rondasActuales.length + 1;
-  const totalRonda = calcularTotalCuenta(params.items);
-  const alergias = sanitizarAlergiasComensal(params.alergiasComensal);
+    const ahora = Timestamp.now();
+    const rondasActuales = cuenta.rondas || [];
+    const numeroRonda = rondasActuales.length + 1;
+    const totalRonda = calcularTotalCuenta(params.items);
+    const alergias = sanitizarAlergiasComensal(params.alergiasComensal);
 
-  let comandaId: string | undefined;
+    let comandaId: string | undefined;
 
-  // Despacho a Cocina (KDS) mediante la colección de comandas/domicilios
-  if (params.enviarAKDS) {
-    const comandaData = {
-      negocioId: tenantId,
-      clienteNombre: `${cuenta.mesaNombre} · Ronda ${numeroRonda}`,
-      direccion: `Salón - ${cuenta.mesaNombre}`,
-      barrio: `Mesa ${cuenta.mesaNumero}`,
-      clienteTelefono: cuenta.clienteTelefono || '',
+    // Despacho a Cocina (KDS) mediante la colección de comandas/domicilios
+    if (params.enviarAKDS) {
+      const comandaData = {
+        negocioId: tenantId,
+        clienteNombre: `${cuenta.mesaNombre} · Ronda ${numeroRonda}`,
+        direccion: `Salón - ${cuenta.mesaNombre}`,
+        barrio: `Mesa ${cuenta.mesaNumero}`,
+        clienteTelefono: cuenta.clienteTelefono || '',
+        tipoServicio: 'salon', mesaNumero: String(cuenta.mesaNumero), cuentaMesaId: cuentaId,
+        items: params.items,
+        total: totalRonda,
+        metodoPago: 'efectivo' as MetodoPago,
+        origen: 'pos' as const,
+        estado: 'pendiente' as const,
+        notas: params.notas ? `Comanda Mesa: ${params.notas}` : 'Comanda para Mesa en Salón',
+        ...(alergias ? { alergiasComensal: alergias } : {}),
+        creadoEn: ahora,
+        actualizadoEn: ahora,
+      };
+
+      tx.set(domRef, comandaData);
+      comandaId = domRef.id;
+    }
+
+    const nuevaRonda: RondaComanda = {
+      id: rondaId,
+      numero: numeroRonda,
+      enviadoEn: ahora,
       items: params.items,
       total: totalRonda,
-      metodoPago: 'efectivo' as MetodoPago,
-      origen: 'pos' as const,
-      estado: 'pendiente' as const,
-      notas: params.notas ? `Comanda Mesa: ${params.notas}` : 'Comanda para Mesa en Salón',
+      enviadoCocina: Boolean(params.enviarAKDS),
+      ...(params.notas ? { notas: params.notas.trim() } : {}),
+      ...(comandaId ? { comandaId } : {}),
       ...(alergias ? { alergiasComensal: alergias } : {}),
-      creadoEn: ahora,
-      actualizadoEn: ahora,
     };
 
-    const domRef = await addDoc(collection(db, 'domicilios'), comandaData);
-    comandaId = domRef.id;
-  }
+    const todasLasRondas = [...rondasActuales, nuevaRonda];
+    const itemsConsolidados = calcularConsolidadoItems(todasLasRondas);
+    const totalGeneral = calcularTotalCuenta(itemsConsolidados);
 
-  const nuevaRonda: RondaComanda = {
-    id: `ronda_${numeroRonda}_${Date.now()}`,
-    numero: numeroRonda,
-    enviadoEn: ahora,
-    items: params.items,
-    total: totalRonda,
-    enviadoCocina: Boolean(params.enviarAKDS),
-    ...(params.notas ? { notas: params.notas.trim() } : {}),
-    ...(comandaId ? { comandaId } : {}),
-    ...(alergias ? { alergiasComensal: alergias } : {}),
-  };
+    const saldo = typeof cuenta.saldoPendiente === 'number'
+      ? { saldoPendiente: cuenta.saldoPendiente + totalRonda } : {};
 
-  const todasLasRondas = [...rondasActuales, nuevaRonda];
-  const itemsConsolidados = calcularConsolidadoItems(todasLasRondas);
-  const totalGeneral = calcularTotalCuenta(itemsConsolidados);
+    // Actualizar cuenta en Firestore
+    tx.update(cuentaRef, {
+      rondas: todasLasRondas,
+      items: itemsConsolidados,
+      total: totalGeneral,
+      ...saldo,
+      actualizadoEn: ahora,
+    });
 
-  // Actualizar cuenta en Firestore
-  await updateDoc(cuentaRef, {
-    rondas: todasLasRondas,
-    items: itemsConsolidados,
-    total: totalGeneral,
-    actualizadoEn: ahora,
+    // Sincronizar total acumulado en la mesa
+    tx.update(mesaRef, {
+      totalActual: totalGeneral,
+      ...saldo,
+      actualizadoEn: ahora,
+    });
+
+    return nuevaRonda;
   });
-
-  // Sincronizar total acumulado en la mesa
-  const mesaRef = doc(db, 'mesas', cuenta.mesaId);
-  await updateDoc(mesaRef, {
-    totalActual: totalGeneral,
-    actualizadoEn: ahora,
-  });
-
-  return nuevaRonda;
 }
 
 /**
@@ -476,19 +495,63 @@ export async function solicitarPrecierreMesa(
   const mesaRef = doc(db, 'mesas', mesaId);
   const cuentaRef = doc(db, 'cuentas_mesas', cuentaId);
 
-  const [mesaSnap, cuentaSnap] = await Promise.all([getDoc(mesaRef), getDoc(cuentaRef)]);
-  if (!mesaSnap.exists() || mesaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La mesa no pertenece al negocio activo.');
-  }
-  if (!cuentaSnap.exists() || cuentaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La cuenta no pertenece al negocio activo.');
-  }
+  await runTransaction(db, async tx => {
+    const mesa = (await tx.get(mesaRef)).data();
+    const cuenta = (await tx.get(cuentaRef)).data();
+    if (!mesa || mesa.negocioId !== tenantId || mesa.cuentaActivaId !== cuentaId ||
+      !cuenta || cuenta.negocioId !== tenantId || cuenta.mesaId !== mesaId) {
+      throw new Error('La mesa y la cuenta no coinciden con el negocio activo.');
+    }
+    if (mesa.estado === 'por_cobrar' && cuenta.estado === 'por_cobrar') return;
+    if (mesa.estado !== 'ocupada' || cuenta.estado !== 'abierta') throw new Error('La cuenta no está abierta.');
+    const cambios = { estado: 'por_cobrar', actualizadoEn: Timestamp.now() };
+    tx.update(mesaRef, cambios);
+    tx.update(cuentaRef, cambios);
+  });
+}
 
-  const ahora = Timestamp.now();
-  await Promise.all([
-    updateDoc(mesaRef, { estado: 'por_cobrar', actualizadoEn: ahora }),
-    updateDoc(cuentaRef, { estado: 'por_cobrar', actualizadoEn: ahora }),
-  ]);
+/** Comprueba el vínculo inverso antes de modificar una cuenta, incluso tras reintentos. */
+async function leerMesaConCuenta(tx: Transaction, tenantId: string, mesaId: string, cuentaId: string) {
+  const mesaRef = doc(db, 'mesas', mesaId);
+  const cuentaRef = doc(db, 'cuentas_mesas', cuentaId);
+  const [mesaSnap, cuentaSnap] = await Promise.all([tx.get(mesaRef), tx.get(cuentaRef)]);
+  const mesa = mesaSnap.data() as Mesa | undefined;
+  const cuenta = cuentaSnap.data() as CuentaMesa | undefined;
+  if (!mesa || !cuenta || mesa.negocioId !== tenantId || cuenta.negocioId !== tenantId || cuenta.mesaId !== mesaId) {
+    throw new Error('La mesa y la cuenta no corresponden al negocio.');
+  }
+  if (cuenta.estado !== 'cobrada' && (mesa.cuentaActivaId !== cuentaId ||
+    !['abierta', 'por_cobrar'].includes(cuenta.estado) || !['ocupada', 'por_cobrar'].includes(mesa.estado))) {
+    throw new Error('La mesa ya no tiene esta cuenta abierta.');
+  }
+  return { mesa, cuenta, mesaRef, cuentaRef };
+}
+
+async function prepararCierreComandas(tx: Transaction, cuenta: CuentaMesa) {
+  const ids = [...new Set((cuenta.rondas || []).map(ronda => ronda.comandaId).filter((id): id is string => !!id))];
+  const comandas = await Promise.all(ids.map(async id => {
+    const ref = doc(db, 'domicilios', id);
+    const datos = (await tx.get(ref)).data();
+    if (!datos || datos.negocioId !== cuenta.negocioId || datos.ventaId) {
+      throw new Error('Revisa la comanda de la mesa. Puede tener un cobro anterior.');
+    }
+    return { ref, entregadoEn: datos.entregadoEn };
+  }));
+  return (ventaId: string, ahora: Timestamp) => {
+    for (const comanda of comandas) {
+      tx.update(comanda.ref, {
+        estado: 'entregado', ventaId, entregadoEn: comanda.entregadoEn ?? ahora, actualizadoEn: ahora,
+        tipoServicio: 'salon', mesaNumero: String(cuenta.mesaNumero),
+      });
+    }
+  };
+}
+
+function liberarMesa(ahora: Timestamp) {
+  return {
+    estado: 'libre', cuentaActivaId: null, comensales: null, mesero: null, meseroId: null, meseroNombre: null,
+    totalActual: 0, saldoPendiente: 0, apertura: null, llamadoPendiente: null, actualizadoEn: ahora,
+  };
 }
 
 /**
@@ -501,6 +564,7 @@ export async function cobrarYFinalizarMesa(
   params: {
     mesaId: string;
     cuentaId: string;
+    saldoConfirmado?: number;
     metodoPago: MetodoPago;
     propina?: number;
     descuento?: number;
@@ -516,143 +580,79 @@ export async function cobrarYFinalizarMesa(
   }
 ): Promise<TicketVentaData> {
   const tenantId = requireTenantId(negocioId);
-  const mesaRef = doc(db, 'mesas', params.mesaId);
-  const cuentaRef = doc(db, 'cuentas_mesas', params.cuentaId);
-
-  const [mesaSnap, cuentaSnap] = await Promise.all([getDoc(mesaRef), getDoc(cuentaRef)]);
-  if (!mesaSnap.exists() || mesaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La mesa no pertenece al negocio activo.');
-  }
-  if (!cuentaSnap.exists() || cuentaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La cuenta no pertenece al negocio activo.');
-  }
-
-  const cuenta = cuentaSnap.data() as CuentaMesa;
-  if (cuenta.items.length === 0) {
-    throw new Error('No se puede cobrar una cuenta vacía sin consumos.');
-  }
-
-  const propina = Math.max(0, Math.round(params.propina || 0));
-  const subtotalCobro = typeof cuenta.saldoPendiente === 'number' ? cuenta.saldoPendiente : cuenta.total;
-  const descuentoSeguro = typeof params.descuento === 'number' && params.descuento > 0 ? Math.min(subtotalCobro, params.descuento) : 0;
-  const subtotalConDescuento = Math.max(0, subtotalCobro - descuentoSeguro);
-  const total = subtotalConDescuento + propina;
-  const clienteNombre = params.clienteNombre?.trim() || cuenta.clienteNombre;
-  const clienteTelefono = params.clienteTelefono?.trim() || cuenta.clienteTelefono;
-
-  // 1. Registrar venta contable oficial en Firestore
-  const meseroNombre = cuenta.meseroNombre || cuenta.mesero || (mesaSnap.data() as Mesa)?.meseroNombre || (mesaSnap.data() as Mesa)?.mesero;
-  const meseroId = cuenta.meseroId || (mesaSnap.data() as Mesa)?.meseroId;
-  const tieneOpcionesExtra = propina > 0 || descuentoSeguro > 0 || cuenta.saldoPendiente !== undefined || Boolean(meseroId || meseroNombre);
-
-  const ventaId = tieneOpcionesExtra
-    ? await registrarVenta(
-        tenantId,
-        cuenta.items,
-        total,
-        params.metodoPago,
-        undefined,
-        clienteTelefono,
-        params.fotoTransferenciaPath,
-        'mostrador',
-        clienteNombre,
-        undefined,
-        undefined,
-        {
-          subtotal: subtotalCobro,
-          descuento: descuentoSeguro > 0 ? descuentoSeguro : undefined,
-          descuentoMotivo: params.descuentoMotivo || undefined,
-          propina: propina > 0 ? propina : undefined,
-          cuentaMesaId: params.cuentaId,
-          mesaNombre: cuenta.mesaNombre,
-          meseroId,
-          meseroNombre,
-        }
-      )
-    : await registrarVenta(
-        tenantId,
-        cuenta.items,
-        total,
-        params.metodoPago,
-        undefined,
-        clienteTelefono,
-        params.fotoTransferenciaPath,
-        'mostrador',
-        clienteNombre,
-        undefined
-      );
-
-  const ahora = Timestamp.now();
-
-  // 2. Marcar comandas en KDS (si hubo) como despachadas/entregadas
-  if (Array.isArray(cuenta.rondas)) {
-    for (const r of cuenta.rondas) {
-      if (r.comandaId) {
-        try {
-          const domRef = doc(db, 'domicilios', r.comandaId);
-          await updateDoc(domRef, {
-            estado: 'entregado',
-            ventaId,
-            actualizadoEn: ahora,
-          });
-        } catch {
-          // Ignorar si la comanda ya fue finalizada manualmente en KDS
-        }
-      }
+  return runTransaction(db, async (tx): Promise<TicketVentaData> => {
+    const { mesa, cuenta, mesaRef, cuentaRef } = await leerMesaConCuenta(tx, tenantId, params.mesaId, params.cuentaId);
+    if (!cuenta.items.length) throw new Error('No se puede cobrar una cuenta vacía sin consumos.');
+    const propina = Math.max(0, Math.round(params.propina || 0));
+    const operacionId = 'mesa-' + params.cuentaId.replace(/-/g, '--').replace(/_/g, '-u');
+    const cobrada = cuenta.estado === 'cobrada';
+    const subtotalCobro = cobrada ? cuenta.subtotal ?? cuenta.total : cuenta.saldoPendiente ?? cuenta.total;
+    if (params.saldoConfirmado !== undefined && subtotalCobro !== params.saldoConfirmado) {
+      throw new Error('El saldo cambió. Revisa las rondas y abonos antes de cobrar.');
     }
-  }
+    const descuentoSeguro = Math.min(subtotalCobro, Math.max(0, Math.round(params.descuento || 0)));
+    const total = subtotalCobro - descuentoSeguro + propina;
+    const clienteNombre = params.clienteNombre?.trim() || cuenta.clienteNombre;
+    const clienteTelefono = params.clienteTelefono?.trim() || cuenta.clienteTelefono;
+    let ventaId: string;
+    if (cobrada) {
+      if (cuenta.ventaId !== 'pos_' + tenantId + '_' + operacionId || cuenta.metodoPago !== params.metodoPago ||
+        (cuenta.propina ?? 0) !== propina || (cuenta.descuento ?? 0) !== descuentoSeguro) {
+        throw new Error('Esta cuenta ya fue cobrada.');
+      }
+      ventaId = cuenta.ventaId;
+    } else {
+      if (params.metodoPago === 'efectivo' && params.montoRecibido !== undefined && params.montoRecibido < total) {
+        throw new Error('El monto recibido es inferior al total de la cuenta.');
+      }
+      const cerrarComandas = await prepararCierreComandas(tx, cuenta);
+      ventaId = await registrarVenta(
+        tenantId, cuenta.items, total, params.metodoPago, undefined, clienteTelefono, params.fotoTransferenciaPath,
+        'mostrador', clienteNombre, undefined, undefined, {
+          operacionId, transaccion: tx, tipoServicio: 'salon', subtotal: subtotalCobro,
+          descuento: descuentoSeguro || undefined, descuentoMotivo: params.descuentoMotivo || undefined,
+          propina: propina || undefined, cuentaMesaId: params.cuentaId, mesaNombre: cuenta.mesaNombre,
+          meseroId: cuenta.meseroId || mesa.meseroId,
+          meseroNombre: cuenta.meseroNombre || cuenta.mesero || mesa.meseroNombre || mesa.mesero,
+        }
+      );
+      const ahora = Timestamp.now();
+      cerrarComandas(ventaId, ahora);
+      tx.update(cuentaRef, {
+        estado: 'cobrada', cierre: ahora, ventaId, metodoPago: params.metodoPago, subtotal: subtotalCobro,
+        propina, descuento: descuentoSeguro, totalPagado: (cuenta.totalPagado ?? 0) + total,
+        saldoPendiente: 0, actualizadoEn: ahora,
+      });
+      tx.update(mesaRef, liberarMesa(ahora));
+    }
+    // Preparar y retornar comprobante térmico digital
+    const cambio =
+      typeof params.montoRecibido === 'number' && params.montoRecibido >= total
+        ? params.montoRecibido - total
+        : undefined;
 
-  // 3. Marcar cuenta como cobrada
-  await updateDoc(cuentaRef, {
-    estado: 'cobrada',
-    cierre: ahora,
-    ventaId,
-    metodoPago: params.metodoPago,
-    propina: propina > 0 ? propina : undefined,
-    totalPagado: cuenta.total + propina,
-    saldoPendiente: 0,
-    actualizadoEn: ahora,
+    return {
+      ventaId,
+      negocioNombre: params.negocioNombre || 'La Parada',
+      negocioSlug: params.negocioSlug,
+      negocioDireccion: params.negocioDireccion,
+      negocioTelefono: params.negocioTelefono,
+      fecha: new Date(),
+      items: [...cuenta.items],
+      subtotal: subtotalCobro,
+      descuento: descuentoSeguro > 0 ? descuentoSeguro : undefined,
+      descuentoMotivo: params.descuentoMotivo || undefined,
+      propina: propina > 0 ? propina : undefined,
+      total,
+      metodoPago: params.metodoPago,
+      tipoEntrega: 'mostrador',
+      montoRecibido: params.montoRecibido,
+      cambio,
+      clienteNombre,
+      clienteTelefono,
+      mesaNombre: cuenta.mesaNombre,
+    };
   });
-
-  // 4. Liberar mesa automáticamente a 'libre'
-  await updateDoc(mesaRef, {
-    estado: 'libre',
-    cuentaActivaId: null,
-    comensales: null,
-    mesero: null,
-    totalActual: 0,
-    saldoPendiente: 0,
-    apertura: null,
-    actualizadoEn: ahora,
-  });
-
-  // 5. Preparar y retornar comprobante térmico digital
-  const cambio =
-    typeof params.montoRecibido === 'number' && params.montoRecibido >= total
-      ? params.montoRecibido - total
-      : undefined;
-
-  return {
-    ventaId,
-    negocioNombre: params.negocioNombre || 'La Parada',
-    negocioSlug: params.negocioSlug,
-    negocioDireccion: params.negocioDireccion,
-    negocioTelefono: params.negocioTelefono,
-    fecha: new Date(),
-    items: [...cuenta.items],
-    subtotal: subtotalCobro,
-    descuento: descuentoSeguro > 0 ? descuentoSeguro : undefined,
-    descuentoMotivo: params.descuentoMotivo || undefined,
-    propina: propina > 0 ? propina : undefined,
-    total,
-    metodoPago: params.metodoPago,
-    tipoEntrega: 'mostrador',
-    montoRecibido: params.montoRecibido,
-    cambio,
-    clienteNombre,
-    clienteTelefono,
-    mesaNombre: cuenta.mesaNombre,
-  };
 }
 
 /**
@@ -666,6 +666,8 @@ export async function registrarPagoParcialMesa(
   params: {
     mesaId: string;
     cuentaId: string;
+    operacionId?: string;
+    saldoConfirmado?: number;
     monto: number;
     metodoPago: MetodoPago;
     propina?: number;
@@ -684,163 +686,104 @@ export async function registrarPagoParcialMesa(
   saldoRestante: number;
 }> {
   const tenantId = requireTenantId(negocioId);
-  const mesaRef = doc(db, 'mesas', params.mesaId);
-  const cuentaRef = doc(db, 'cuentas_mesas', params.cuentaId);
-
-  const [mesaSnap, cuentaSnap] = await Promise.all([getDoc(mesaRef), getDoc(cuentaRef)]);
-  if (!mesaSnap.exists() || mesaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La mesa no pertenece al negocio activo.');
-  }
-  if (!cuentaSnap.exists() || cuentaSnap.data()?.negocioId !== tenantId) {
-    throw new Error('La cuenta no pertenece al negocio activo.');
-  }
-
-  const cuenta = cuentaSnap.data() as CuentaMesa;
-  const montoAbono = Math.max(0, Math.round(params.monto));
-  if (montoAbono <= 0) {
+  const operacionId = params.operacionId || crypto.randomUUID();
+  const montoAbono = Math.round(params.monto);
+  if (!Number.isSafeInteger(montoAbono) || montoAbono <= 0) {
     throw new Error('El monto del abono debe ser mayor a 0 COP.');
   }
-
   const propinaAbono = Math.max(0, Math.round(params.propina || 0));
   const totalCobrado = montoAbono + propinaAbono;
-  const ahora = Timestamp.now();
+  if (params.metodoPago === 'efectivo' && params.montoRecibido !== undefined && params.montoRecibido < totalCobrado) {
+    throw new Error('El monto recibido es inferior al abono.');
+  }
+  return runTransaction(db, async tx => {
+    const { mesa, cuenta, mesaRef, cuentaRef } = await leerMesaConCuenta(tx, tenantId, params.mesaId, params.cuentaId);
+    const pagos = cuenta.pagosParciales ?? [];
+    const previo = pagos.find(p => p.id === operacionId);
+    const saldo = cuenta.saldoPendiente ?? cuenta.total;
+    if (previo && (previo.monto !== montoAbono || previo.metodoPago !== params.metodoPago ||
+      (previo.propina ?? 0) !== propinaAbono || !previo.ventaId)) throw new Error('El identificador del abono ya se usó.');
+    if (!previo && (cuenta.estado === 'cobrada' || saldo < montoAbono ||
+      (params.saldoConfirmado !== undefined && saldo !== params.saldoConfirmado))) {
+      throw new Error('Revisa el saldo de la cuenta antes de abonar.');
+    }
+    const ahora = Timestamp.now();
+    const itemAbono: ItemVenta = {
+      tipo: 'producto', referenciaId: 'abono_' + params.cuentaId + '_' + operacionId,
+      nombre: 'Abono parcial · ' + cuenta.mesaNombre, cantidad: 1, precioUnitario: montoAbono, subtotal: montoAbono,
+      ...(params.notas ? { notas: params.notas.trim() } : {}),
+    };
+    const nuevoPago: PagoParcialMesa = {
+      id: operacionId, monto: montoAbono, metodoPago: params.metodoPago, fecha: ahora,
+      ...(propinaAbono > 0 ? { propina: propinaAbono } : {}),
+      ...(params.clienteNombre ? { clienteNombre: params.clienteNombre.trim() } : {}),
+      ...(params.notas ? { notas: params.notas.trim() } : {}),
+      ...(params.cajeroNombre ? { cajeroNombre: params.cajeroNombre } : {}),
+    };
+    const pagosActuales = previo ? pagos : [...pagos, nuevoPago];
+    const saldoInfo = calcularSaldoPendienteCuenta(cuenta.total, pagosActuales, cuenta.propina || 0);
+    let ventaId: string;
+    if (previo?.ventaId) {
+      ventaId = previo.ventaId;
+    } else {
+      // Solo el pago que salda la mesa lleva los consumos reales para descontar las recetas y porciones una vez.
+      const cerrarComandas = saldoInfo.estaSaldada ? await prepararCierreComandas(tx, cuenta) : undefined;
+      ventaId = await registrarVenta(
+        tenantId, saldoInfo.estaSaldada ? cuenta.items : [itemAbono], totalCobrado,
+        params.metodoPago, undefined, undefined, undefined, 'mostrador',
+        params.clienteNombre || 'Comensal · ' + cuenta.mesaNombre, undefined, undefined, {
+          transaccion: tx, operacionId: 'abono-' + operacionId, tipoServicio: 'salon',
+          subtotal: montoAbono, propina: propinaAbono || undefined, cuentaMesaId: params.cuentaId,
+          mesaNombre: cuenta.mesaNombre, esPagoParcial: !saldoInfo.estaSaldada,
+          meseroId: cuenta.meseroId || mesa.meseroId,
+          meseroNombre: cuenta.meseroNombre || cuenta.mesero || mesa.meseroNombre || mesa.mesero,
+        }
+      );
+      nuevoPago.ventaId = ventaId;
+      cerrarComandas?.(ventaId, ahora);
+      tx.update(cuentaRef, {
+        pagosParciales: pagosActuales, totalPagado: saldoInfo.totalAbonado, saldoPendiente: saldoInfo.saldoRestante,
+        ...(saldoInfo.estaSaldada && { estado: 'cobrada', cierre: ahora, ventaId, metodoPago: params.metodoPago }),
+        actualizadoEn: ahora,
+      });
+      tx.update(mesaRef, saldoInfo.estaSaldada ? liberarMesa(ahora) : {
+        saldoPendiente: saldoInfo.saldoRestante, actualizadoEn: ahora,
+      });
+    }
 
-  const itemAbono: ItemVenta = {
-    tipo: 'producto',
-    referenciaId: `abono_${params.cuentaId}_${Date.now()}`,
-    nombre: `Abono Parcial · ${cuenta.mesaNombre} (${params.clienteNombre || 'Comensal'})`,
-    cantidad: 1,
-    precioUnitario: montoAbono,
-    subtotal: montoAbono,
-    ...(params.notas ? { notas: params.notas.trim() } : {}),
-  };
+    const cambio =
+      typeof params.montoRecibido === 'number' && params.montoRecibido >= totalCobrado
+        ? params.montoRecibido - totalCobrado
+        : undefined;
 
-  const ventaId = await registrarVenta(
-    tenantId,
-    [itemAbono],
-    totalCobrado,
-    params.metodoPago,
-    undefined,
-    undefined,
-    undefined,
-    'mostrador',
-    params.clienteNombre || `Comensal · ${cuenta.mesaNombre}`,
-    undefined,
-    undefined,
-    {
+    const ticket: TicketVentaData = {
+      ventaId,
+      negocioNombre: params.negocioNombre || 'La Parada',
+      negocioSlug: params.negocioSlug,
+      negocioDireccion: params.negocioDireccion,
+      negocioTelefono: params.negocioTelefono,
+      fecha: new Date(),
+      items: [itemAbono],
       subtotal: montoAbono,
       propina: propinaAbono > 0 ? propinaAbono : undefined,
-      cuentaMesaId: params.cuentaId,
+      total: totalCobrado,
+      metodoPago: params.metodoPago,
+      tipoEntrega: 'mostrador',
+      montoRecibido: params.montoRecibido,
+      cambio,
+      clienteNombre: params.clienteNombre,
       mesaNombre: cuenta.mesaNombre,
       esPagoParcial: true,
-      meseroId: cuenta.meseroId || (mesaSnap.data() as Mesa)?.meseroId,
-      meseroNombre: cuenta.meseroNombre || cuenta.mesero || (mesaSnap.data() as Mesa)?.meseroNombre || (mesaSnap.data() as Mesa)?.mesero,
-    }
-  );
+      saldoPendiente: saldoInfo.saldoRestante,
+      abonoNumero: previo ? pagos.indexOf(previo) + 1 : pagosActuales.length,
+    };
 
-  const nuevoPago: PagoParcialMesa = {
-    id: `pago_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    monto: montoAbono,
-    metodoPago: params.metodoPago,
-    fecha: ahora,
-    ...(propinaAbono > 0 ? { propina: propinaAbono } : {}),
-    ...(params.clienteNombre ? { clienteNombre: params.clienteNombre.trim() } : {}),
-    ...(params.notas ? { notas: params.notas.trim() } : {}),
-    ventaId,
-    ...(params.cajeroNombre ? { cajeroNombre: params.cajeroNombre } : {}),
-  };
-
-  const pagosActuales = [...(cuenta.pagosParciales || []), nuevoPago];
-  const saldoInfo = calcularSaldoPendienteCuenta(cuenta.total, pagosActuales, cuenta.propina || 0);
-
-  if (saldoInfo.estaSaldada) {
-    // Si la cuenta quedó 100% saldada, cerramos la cuenta y liberamos la mesa
-    if (Array.isArray(cuenta.rondas)) {
-      for (const r of cuenta.rondas) {
-        if (r.comandaId) {
-          try {
-            const domRef = doc(db, 'domicilios', r.comandaId);
-            await updateDoc(domRef, {
-              estado: 'entregado',
-              ventaId,
-              actualizadoEn: ahora,
-            });
-          } catch {
-            // Ignorar si ya fue finalizada
-          }
-        }
-      }
-    }
-
-    await Promise.all([
-      updateDoc(cuentaRef, {
-        pagosParciales: pagosActuales,
-        totalPagado: saldoInfo.totalAbonado,
-        saldoPendiente: 0,
-        estado: 'cobrada',
-        cierre: ahora,
-        ventaId,
-        actualizadoEn: ahora,
-      }),
-      updateDoc(mesaRef, {
-        estado: 'libre',
-        cuentaActivaId: null,
-        comensales: null,
-        mesero: null,
-        totalActual: 0,
-        saldoPendiente: 0,
-        apertura: null,
-        actualizadoEn: ahora,
-      }),
-    ]);
-  } else {
-    // Aún queda saldo pendiente
-    await Promise.all([
-      updateDoc(cuentaRef, {
-        pagosParciales: pagosActuales,
-        totalPagado: saldoInfo.totalAbonado,
-        saldoPendiente: saldoInfo.saldoRestante,
-        actualizadoEn: ahora,
-      }),
-      updateDoc(mesaRef, {
-        saldoPendiente: saldoInfo.saldoRestante,
-        actualizadoEn: ahora,
-      }),
-    ]);
-  }
-
-  const cambio =
-    typeof params.montoRecibido === 'number' && params.montoRecibido >= totalCobrado
-      ? params.montoRecibido - totalCobrado
-      : undefined;
-
-  const ticket: TicketVentaData = {
-    ventaId,
-    negocioNombre: params.negocioNombre || 'La Parada',
-    negocioSlug: params.negocioSlug,
-    negocioDireccion: params.negocioDireccion,
-    negocioTelefono: params.negocioTelefono,
-    fecha: new Date(),
-    items: [itemAbono],
-    subtotal: montoAbono,
-    propina: propinaAbono > 0 ? propinaAbono : undefined,
-    total: totalCobrado,
-    metodoPago: params.metodoPago,
-    tipoEntrega: 'mostrador',
-    montoRecibido: params.montoRecibido,
-    cambio,
-    clienteNombre: params.clienteNombre,
-    mesaNombre: cuenta.mesaNombre,
-    esPagoParcial: true,
-    saldoPendiente: saldoInfo.saldoRestante,
-    abonoNumero: pagosActuales.length,
-  };
-
-  return {
-    ticket,
-    estaSaldada: saldoInfo.estaSaldada,
-    saldoRestante: saldoInfo.saldoRestante,
-  };
+    return {
+      ticket,
+      estaSaldada: saldoInfo.estaSaldada,
+      saldoRestante: saldoInfo.saldoRestante,
+    };
+  });
 }
 
 /**
@@ -852,28 +795,20 @@ export async function cancelarCuentaMesa(
   cuentaId: string,
   motivo?: string
 ): Promise<void> {
-  requireTenantId(negocioId);
-  const mesaRef = doc(db, 'mesas', mesaId);
-  const cuentaRef = doc(db, 'cuentas_mesas', cuentaId);
-
-  const ahora = Timestamp.now();
-  await Promise.all([
-    updateDoc(cuentaRef, {
-      estado: 'cancelada',
-      cierre: ahora,
+  const tenantId = requireTenantId(negocioId);
+  await runTransaction(db, async tx => {
+    const { cuenta, mesaRef, cuentaRef } = await leerMesaConCuenta(tx, tenantId, mesaId, cuentaId);
+    if (cuenta.estado === 'cobrada' || cuenta.pagosParciales?.length) {
+      throw new Error('No se puede cancelar una cuenta que ya recibió pagos.');
+    }
+    const ahora = Timestamp.now();
+    tx.update(cuentaRef, {
+      estado: 'cancelada', cierre: ahora,
       ...(motivo ? { notasCancelacion: motivo.trim() } : {}),
       actualizadoEn: ahora,
-    }),
-    updateDoc(mesaRef, {
-      estado: 'libre',
-      cuentaActivaId: null,
-      comensales: null,
-      mesero: null,
-      totalActual: 0,
-      apertura: null,
-      actualizadoEn: ahora,
-    }),
-  ]);
+    });
+    tx.update(mesaRef, liberarMesa(ahora));
+  });
 }
 
 /**
@@ -1131,7 +1066,8 @@ export async function getMesaPorNumero(
   numero: number
 ): Promise<Mesa | null> {
   const tenantId = requireTenantId(negocioId);
-  const num = Math.max(1, Math.floor(Number(numero) || 1));
+  if (!Number.isSafeInteger(numero) || numero < 1) return null;
+  const num = numero;
   const q = query(
     collection(db, 'mesas'),
     where('negocioId', '==', tenantId),

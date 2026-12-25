@@ -28,28 +28,14 @@ describe('useFacturacion & service integration', () => {
   });
 
   it('asigna consecutivo fiscal llamando a asignarSiguienteConsecutivoPos', async () => {
-    const fakeResolucion = {
-      numeroResolucion: '18764000',
-      fechaExpedicion: '2026-01-01',
-      fechaVencimiento: '2027-01-01',
-      prefijo: 'POS',
-      rangoInicial: 1,
-      rangoFinal: 10000,
-      consecutivoActual: 154,
-    };
-
-    const spy = vi
-      .spyOn(facturacionService, 'asignarSiguienteConsecutivoPos')
-      .mockResolvedValue({
-        consecutivoFiscal: 'POS-00154',
-        folioNumero: 154,
-        resolucion: fakeResolucion,
-      });
-
-    const res = await facturacionService.asignarSiguienteConsecutivoPos('laparada');
+    const spy = vi.spyOn(facturacionService, 'asignarSiguienteConsecutivoPos').mockResolvedValue({
+      consecutivoFiscal: 'POS-00154', numeroResolucion: '18764000', prefijo: 'POS',
+      rangoTexto: '1 a 10000', vigenciaTexto: 'vigente', nit: '12345678',
+      razonSocial: 'Pruebas', regimen: 'ejemplo', responsabilidad: 'ejemplo',
+    });
+    const res = await facturacionService.asignarSiguienteConsecutivoPos('laparada', 'venta-1');
     expect(res.consecutivoFiscal).toBe('POS-00154');
-    expect(res.folioNumero).toBe(154);
-    expect(spy).toHaveBeenCalledWith('laparada');
+    expect(spy).toHaveBeenCalledWith('laparada', 'venta-1');
   });
 
   it('recupera configuración fiscal llamando a getConfiguracionFiscal', async () => {

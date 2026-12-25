@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   orderBy,
   query,
@@ -13,16 +14,30 @@ import {
   where,
   limit,
 } from 'firebase/firestore';
-import { db } from '@/services/firebase';
-import type { ComprobanteZ, ConfiguracionFiscal, ResolucionDian } from '@/types';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions, appCheckConfigured } from '@/services/firebase';
+import { recaudoVenta } from '@/utils/recaudo';
+import { rangoColombia } from '@/utils/transferencias';
+import type { Venta, ComprobanteZ, ConfiguracionFiscal, DatosFiscalesTicket } from '@/types';
 import { requireTenantId } from '@/security/tenantScope';
 import {
-  formatearConsecutivoFiscal,
   getConfiguracionFiscalDefault,
 } from '@/utils/facturacionUtils';
 
 const COLLECTION_CONFIG = 'configuraciones_fiscales';
 const COLLECTION_COMPROBANTES_Z = 'comprobantes_z';
+
+function leerConfiguracion(negocioId: string, data: ConfiguracionFiscal): ConfiguracionFiscal {
+  const base = getConfiguracionFiscalDefault(negocioId);
+  if (data.negocioId !== negocioId) return base;
+  const demo = String(data.nit || '').replace(/\D/g, '') === '901845123';
+  const resolucionDemo = data.resolucion?.numeroResolucion === '18764089123456';
+  const resolucion = resolucionDemo ? base.resolucion : { ...base.resolucion, ...data.resolucion };
+  return {
+    ...base, ...(!demo && data), id: negocioId, negocioId, resolucion,
+    habilitado: !demo && !resolucionDemo && !!data.habilitado && !!resolucion.numeroResolucion,
+  };
+}
 
 /**
  * Obtiene la configuración fiscal del negocio.
@@ -36,12 +51,7 @@ export async function getConfiguracionFiscal(negocioId: string): Promise<Configu
 
     if (snap.exists()) {
       const data = snap.data() as ConfiguracionFiscal;
-      return {
-        ...getConfiguracionFiscalDefault(tenantId),
-        ...data,
-        id: snap.id,
-        negocioId: tenantId,
-      };
+      return leerConfiguracion(tenantId, data);
     }
 
     return getConfiguracionFiscalDefault(tenantId);
@@ -67,56 +77,35 @@ export async function guardarConfiguracionFiscal(
     actualizadoEn: Timestamp.now(),
   };
 
-  await setDoc(docRef, datosGuardar, { merge: true });
+  const nueva = configParcial.resolucion;
+  if (!nueva) {
+    await setDoc(docRef, datosGuardar, { merge: true });
+    return;
+  }
+
+  // Un cajero pudo emitir mientras el administrador tenía abierto el editor del rango.
+  await runTransaction(db, async tx => {
+    const actual = (await tx.get(docRef)).data()?.resolucion;
+    if (actual?.prefijo === nueva.prefijo && actual.numeroResolucion !== '18764089123456' &&
+        actual.consecutivoActual > nueva.consecutivoActual) {
+      throw new Error('Ya se usó ese rango. Actualiza la resolución y revisa el siguiente folio.');
+    }
+    tx.set(docRef, datosGuardar, { merge: true });
+  });
 }
 
-/**
- * Asigna de forma atómica el siguiente consecutivo de Documento Equivalente POS
- * mediante una transacción de Firestore, incrementando el folio para la siguiente venta.
- */
+/** Vincula el folio únicamente a una venta ya confirmada. */
 export async function asignarSiguienteConsecutivoPos(
-  negocioId: string
-): Promise<{ consecutivoFiscal: string; folioNumero: number; resolucion: ResolucionDian }> {
-  const tenantId = requireTenantId(negocioId);
-  const docRef = doc(db, COLLECTION_CONFIG, tenantId);
-
-  return await runTransaction(db, async (transaction) => {
-    const snap = await transaction.get(docRef);
-    let config: ConfiguracionFiscal;
-
-    if (snap.exists()) {
-      config = snap.data() as ConfiguracionFiscal;
-    } else {
-      config = getConfiguracionFiscalDefault(tenantId);
-    }
-
-    const resolucion = config.resolucion || getConfiguracionFiscalDefault(tenantId).resolucion;
-    const prefijo = resolucion.prefijo || 'POS';
-    const consecutivoActual = resolucion.consecutivoActual || 1;
-    const siguienteConsecutivo = consecutivoActual + 1;
-
-    // Actualizamos el consecutivo en la transacción
-    transaction.set(
-      docRef,
-      {
-        negocioId: tenantId,
-        actualizadoEn: Timestamp.now(),
-        resolucion: {
-          ...resolucion,
-          consecutivoActual: siguienteConsecutivo,
-        },
-      },
-      { merge: true }
-    );
-
-    const consecutivoFiscal = formatearConsecutivoFiscal(prefijo, consecutivoActual);
-
-    return {
-      consecutivoFiscal,
-      folioNumero: consecutivoActual,
-      resolucion,
-    };
-  });
+  negocioId: string, ventaId: string
+): Promise<DatosFiscalesTicket> {
+  const tenant = requireTenantId(negocioId);
+  if (!ventaId || !functions || !appCheckConfigured) {
+    throw new Error('No se pudo verificar la venta para emitir un folio.');
+  }
+  const emitir = httpsCallable<{ negocioId: string; ventaId: string }, DatosFiscalesTicket>(
+    functions, 'asignarFolioPos', { timeout: 20000, limitedUseAppCheckTokens: true }
+  );
+  return (await emitir({ negocioId: tenant, ventaId })).data;
 }
 
 /**
@@ -182,12 +171,7 @@ export function onConfiguracionFiscalChange(
     (snap) => {
       if (snap.exists()) {
         const data = snap.data() as ConfiguracionFiscal;
-        callback({
-          ...getConfiguracionFiscalDefault(tenantId),
-          ...data,
-          id: snap.id,
-          negocioId: tenantId,
-        });
+        callback(leerConfiguracion(tenantId, data));
       } else {
         callback(getConfiguracionFiscalDefault(tenantId));
       }
@@ -229,4 +213,21 @@ export function onComprobantesZChange(
       callback([]);
     }
   );
+}
+
+/** Un corte no puede depender de la caché ni truncarse a las últimas ventas. */
+export async function getVentasDiaFiscal(negocioId: string, dia: string): Promise<Venta[]> {
+  const { desde, hasta } = rangoColombia(dia, dia);
+  const ventas = await getDocsFromServer(query(
+    collection(db, 'ventas'),
+    where('negocioId', '==', requireTenantId(negocioId)),
+    where('fecha', '>=', Timestamp.fromDate(desde)),
+    where('fecha', '<', Timestamp.fromDate(hasta)),
+    orderBy('fecha', 'desc')
+  ));
+  return ventas.docs.map(d => {
+    const v = { ...d.data(), id: d.id } as Venta;
+    if (v.estado !== 'anulada') recaudoVenta(v);
+    return v;
+  });
 }

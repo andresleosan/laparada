@@ -106,7 +106,8 @@ export function onTodosLotesInventarioChange(
  */
 export async function getLotesActivosPorInsumo(
   negocioId: string,
-  insumoId: string
+  insumoId: string,
+  estricto = false
 ): Promise<LoteInventario[]> {
   const tenantId = requireTenantId(negocioId);
   const cleanInsumoId = (insumoId || '').trim();
@@ -128,6 +129,7 @@ export async function getLotesActivosPorInsumo(
       id: docSnap.id,
     }));
   } catch (error) {
+    if (estricto) throw error;
     console.warn('No se pudieron consultar lotes activos por insumo:', error);
     return [];
   }

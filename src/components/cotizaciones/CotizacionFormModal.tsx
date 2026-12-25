@@ -52,6 +52,7 @@ export interface CotizacionFormPrefill {
 }
 
 export interface CotizacionFormModalProps {
+  transferenciaActiva?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onGuardar: (input: CrearCotizacionInput, cotizacionId?: string) => Promise<void>;
@@ -86,6 +87,7 @@ function convertirItemsVentaACotizacion(items: ItemVenta[]): ItemCotizacion[] {
 }
 
 export function CotizacionFormModal({
+  transferenciaActiva = false,
   isOpen,
   onClose,
   onGuardar,
@@ -128,7 +130,7 @@ export function CotizacionFormModal({
   const [costoLogistica, setCostoLogistica] = useState('0');
 
   const [anticipoMonto, setAnticipoMonto] = useState('0');
-  const [anticipoMetodo, setAnticipoMetodo] = useState<MetodoPago>('transferencia');
+  const [anticipoMetodo, setAnticipoMetodo] = useState<MetodoPago>('efectivo');
   const [anticipoEstado, setAnticipoEstado] =
     useState<EstadoAnticipoCotizacion>('sin_anticipo');
   const [anticipoReferencia, setAnticipoReferencia] = useState('');
@@ -179,7 +181,7 @@ export function CotizacionFormModal({
       setDescuentoMotivo(cotizacionEditar.descuentoMotivo || '');
       setCostoLogistica(String(cotizacionEditar.costoLogistica || 0));
       setAnticipoMonto(String(cotizacionEditar.anticipoMonto || 0));
-      setAnticipoMetodo(cotizacionEditar.anticipoMetodo || 'transferencia');
+      setAnticipoMetodo(cotizacionEditar.anticipoMetodo || 'efectivo');
       setAnticipoEstado(cotizacionEditar.anticipoEstado || 'sin_anticipo');
       setAnticipoReferencia(cotizacionEditar.anticipoReferencia || '');
       return;
@@ -208,7 +210,7 @@ export function CotizacionFormModal({
     setDescuentoMotivo('');
     setCostoLogistica('0');
     setAnticipoMonto('0');
-    setAnticipoMetodo('transferencia');
+    setAnticipoMetodo('efectivo');
     setAnticipoEstado('sin_anticipo');
     setAnticipoReferencia('');
   }, [isOpen, cotizacionEditar, prefillPos]);
@@ -1072,7 +1074,9 @@ export function CotizacionFormModal({
                         onChange={(e) => setAnticipoMetodo(e.target.value as MetodoPago)}
                         className="min-h-[42px] w-full rounded-xl border border-neutral-700 bg-neutral-950 px-2.5 text-xs text-white"
                       >
-                        <option value="transferencia">Transferencia</option>
+                        <option value="transferencia" disabled={!transferenciaActiva}>
+                          {transferenciaActiva ? 'Transferencia' : 'Transferencia no disponible'}
+                        </option>
                         <option value="efectivo">Efectivo</option>
                       </select>
                     </label>

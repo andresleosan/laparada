@@ -7,7 +7,6 @@ import {
   getDoc,
   doc,
   onSnapshot,
-  addDoc,
   setDoc,
   runTransaction,
   Timestamp,
@@ -24,17 +23,15 @@ import {
 } from '../types';
 import { requireTenantId } from '@/security/tenantScope';
 import { assertDeliveryTransition, getDeliverySaleId } from '@/utils/deliveryTransitions';
-import { registrarCompraCliente } from '@/services/clientesService';
-import { descontarStockInsumosPorVenta } from '@/services/inventarioService';
-import { calcularConsumoInsumos } from '@/utils/recetasEscandallo';
-import { getProductos, getCombos } from '@/services/productosService';
+import { prepararEfectosVenta, prepararPorcionesVenta } from '@/services/efectosVenta';
+import { rangoColombia } from '@/utils/transferencias';
+import { obtenerFechaIsoColombia } from '@/utils/tiqueterasUtils';
 import {
   generarTokenRastreoCliente,
   getConfiguracionZonasDefault,
 } from '@/utils/despachoDomiciliosUtils';
 import { calcularTiempoObjetivoItems } from '@/utils/estacionesCocinaUtils';
 import { sanitizarAlergiasComensal } from '@/utils/alergenosUtils';
-import { consumirPorcionesEnPedido } from '@/services/control86Service';
 
 /**
  * Obtener domicilios activos (no entregados)
@@ -61,23 +58,21 @@ export async function getDomiciliosActivos(negocioId: string): Promise<Domicilio
   }
 }
 
-/**
- * Obtener domicilios creados hoy cuyo estado actual ya es entregado.
- * No representa la fecha de entrega porque el modelo no almacena ese dato.
- */
+/** Entregas de hoy en Colombia. No usar la creación de la comanda para liquidar el turno. */
 export async function getDomiciliosEntregados(negocioId: string): Promise<Domicilio[]> {
   try {
     const tenantId = requireTenantId(negocioId);
     const domsRef = collection(db, 'domicilios');
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
+    const dia = obtenerFechaIsoColombia();
+    const { desde, hasta } = rangoColombia(dia, dia);
 
     const q = query(
       domsRef,
       where('negocioId', '==', tenantId),
       where('estado', '==', 'entregado'),
-      where('creadoEn', '>=', Timestamp.fromDate(hoy)),
-      orderBy('creadoEn', 'desc')
+      where('entregadoEn', '>=', Timestamp.fromDate(desde)),
+      where('entregadoEn', '<', Timestamp.fromDate(hasta)),
+      orderBy('entregadoEn', 'desc')
     );
     const snapshot = await getDocs(q);
 
@@ -243,9 +238,7 @@ export async function finalizarDomicilio(
     const tenantId = requireTenantId(negocioId);
     const domicilioRef = doc(db, 'domicilios', id);
 
-    let ventaPreexistente = false;
-
-    const resultVentaId = await runTransaction(db, async (transaction) => {
+    return await runTransaction(db, async (transaction) => {
       const domicilioSnapshot = await transaction.get(domicilioRef);
       if (!domicilioSnapshot.exists() || domicilioSnapshot.data().negocioId !== tenantId) {
         throw new Error('El domicilio no pertenece al negocio activo');
@@ -254,23 +247,37 @@ export async function finalizarDomicilio(
       const domicilio = {
         ...domicilioSnapshot.data(),
         id: domicilioSnapshot.id,
-      } as Domicilio;
+      } as Domicilio & Pick<Venta, 'subtotal' | 'descuento' | 'promocionId' | 'codigoCupon'>;
       assertDeliveryTransition(domicilio.estado, 'entregado');
 
       const metodoPagoFinal: MetodoPago = options?.metodoPago || domicilio.metodoPago || 'efectivo';
-      ventaPreexistente = Boolean(domicilio.ventaId);
+      if (domicilio.estado === 'entregado' && domicilio.ventaId) return domicilio.ventaId;
+      const fecha = Timestamp.now();
+      // Una comanda de mesa sale de cocina sin generar una segunda venta aparte de su cuenta.
+      if (domicilio.tipoServicio === 'salon' && domicilio.mesaNumero && !domicilio.ventaId) {
+        if (domicilio.estado !== 'entregado') {
+          transaction.update(domicilioRef, { estado: 'entregado', entregadoEn: fecha, actualizadoEn: fecha });
+        }
+        return '';
+      }
       const ventaId = domicilio.ventaId || getDeliverySaleId(domicilio.id);
       const ventaRef = doc(db, 'ventas', ventaId);
       if (!domicilio.ventaId) {
-        const venta: Omit<Venta, 'id'> = {
+        const venta: Omit<Venta, 'id'> & { costoEnvio?: number } = {
           negocioId: tenantId,
           items: domicilio.items,
+          ...(typeof domicilio.subtotal === 'number' && { subtotal: domicilio.subtotal }),
+          ...(typeof domicilio.costoEnvio === 'number' && { costoEnvio: domicilio.costoEnvio }),
+          ...(typeof domicilio.descuento === 'number' && { descuento: domicilio.descuento }),
+          ...(domicilio.promocionId && { promocionId: domicilio.promocionId }),
+          ...(domicilio.codigoCupon && { codigoCupon: domicilio.codigoCupon }),
+          ...(domicilio.barrio && { barrio: domicilio.barrio }),
           total: domicilio.total,
           metodoPago: metodoPagoFinal,
           tipoEntrega: 'domicilio',
           origen: domicilio.origen,
           // Hora real en que se cerró la entrega.
-          fecha: Timestamp.now(),
+          fecha,
           domicilioId: domicilio.id,
           direccion: domicilio.direccion,
           clienteTelefono: domicilio.clienteTelefono,
@@ -279,15 +286,17 @@ export async function finalizarDomicilio(
             ? { fotoTransferenciaPath: options?.fotoTransferenciaPath || domicilio.fotoTransferenciaPath }
             : {}),
         };
+        const aplicar = await prepararEfectosVenta(transaction, venta, ventaId, false);
+        aplicar();
         transaction.set(ventaRef, venta);
       }
 
-      const updates: Record<string, any> = {
+      const updates: Record<string, unknown> = {
         estado: 'entregado',
         ventaId,
         metodoPago: metodoPagoFinal,
-        actualizadoEn: Timestamp.now(),
-        entregadoEn: Timestamp.now(),
+        actualizadoEn: fecha,
+        entregadoEn: fecha,
       };
 
       if (options?.notasEntrega && options.notasEntrega.trim()) {
@@ -305,54 +314,8 @@ export async function finalizarDomicilio(
 
       transaction.update(domicilioRef, updates);
 
-      // Si el domicilio tiene teléfono y la venta no había sido emitida antes, actualizamos el cliente
-      if (!ventaPreexistente && domicilio.clienteTelefono) {
-        registrarCompraCliente(tenantId, {
-          telefono: domicilio.clienteTelefono,
-          nombre: domicilio.clienteNombre,
-          direccion: domicilio.direccion,
-          barrio: domicilio.barrio,
-          monto: domicilio.total,
-          items: domicilio.items,
-          origen: domicilio.origen || 'pos',
-        }).catch((err) => console.warn('Error registrando compra reactiva de cliente:', err));
-      }
-
       return ventaId;
     });
-
-    // Deducción atómica de inventario por recetas de escandallo al entregar el domicilio
-    // (Se omite si la comanda ya tenía ventaId previa, p.ej. conversión atómica de cotización)
-    if (!ventaPreexistente) {
-      (async () => {
-        try {
-          const [prods, cmbs] = await Promise.all([
-            getProductos(tenantId),
-            getCombos(tenantId),
-          ]);
-          const domSnap = await getDoc(domicilioRef);
-          const domData = domSnap.data() as Domicilio | undefined;
-          if (domData?.items && domData.items.length > 0) {
-            const canalServicio = domData.tipoServicio ?? 'domicilio';
-            const consumos = calcularConsumoInsumos(domData.items, prods, cmbs, {
-              canalServicio,
-              incluirEmpaques: true,
-            });
-            if (consumos.length > 0) {
-              await descontarStockInsumosPorVenta(
-                tenantId,
-                consumos,
-                `Domicilio #${id.slice(-6)}`
-              );
-            }
-          }
-        } catch (err) {
-          console.warn('Error descontando stock en finalización de domicilio:', err);
-        }
-      })();
-    }
-
-    return resultVentaId;
   } catch (error) {
     console.error('Error finalizando domicilio:', error);
     throw error;
@@ -492,6 +455,14 @@ function mapConfiguracionZonas(
 /**
  * Obtiene el tarifario de zonas de cobertura de domicilios del negocio.
  */
+export async function leerTarifarioPublico(negocioId: string): Promise<ConfiguracionZonasDomicilio | null> {
+  const id = requireTenantId(negocioId);
+  const snap = await getDoc(doc(db, ZONAS_DOMICILIO_COLLECTION, id));
+  if (!snap.exists()) return null;
+  if (snap.data().negocioId !== id) throw new Error('Tarifario no disponible');
+  return mapConfiguracionZonas(id, snap.data());
+}
+
 export async function getConfiguracionZonasDomicilio(
   negocioId: string
 ): Promise<ConfiguracionZonasDomicilio> {
@@ -569,6 +540,7 @@ export async function guardarConfiguracionZonasDomicilio(
 }
 
 export interface OpcionesEnvioPosDomicilio {
+  operacionId?: string;
   costoEnvio?: number;
   zonaDomicilioNombre?: string;
   tiempoEstimadoMin?: number;
@@ -623,26 +595,34 @@ export async function crearDomicilioDesdePos(
       actualizadoEn: Timestamp.now(),
     };
 
-    const docRef = await addDoc(domiciliosRef, domicilio);
-
-    void consumirPorcionesEnPedido(tenantId, items, {
-      origen: 'domicilio_pos',
-      referencia: docRef.id,
-    }).catch((err) => console.warn('Error descontando porciones 86 en domicilio POS:', err));
-
-    if (clienteTelefono) {
-      registrarCompraCliente(tenantId, {
-        telefono: clienteTelefono,
-        nombre: `${clienteNombre} ${clienteApellido}`.trim(),
-        direccion,
-        barrio,
-        monto: total,
-        items,
-        origen: 'pos',
-      }).catch((err) => console.warn('Error registrando cliente desde POS:', err));
-    }
-
-    return docRef.id;
+    const operacionId = opcionesEnvio?.operacionId;
+    if (operacionId && !/^[A-Za-z0-9-]{1,128}$/.test(operacionId)) throw new Error('Identificador de pedido inválido.');
+    if (!items.length || !Number.isSafeInteger(total) || total < 0) throw new Error('Revisa los artículos y el importe del domicilio.');
+    const docRef = operacionId
+      ? doc(db, 'domicilios', 'dompos_' + tenantId + '_' + operacionId)
+      : doc(domiciliosRef);
+    return await runTransaction(db, async tx => {
+      if (operacionId) {
+        const registrado = (await tx.get(docRef)).data();
+        if (registrado) {
+          const coincide = registrado.negocioId === tenantId && registrado.origen === 'pos' &&
+            registrado.total === total && registrado.metodoPago === metodoPago &&
+            registrado.clienteTelefono === clienteTelefono && registrado.direccion === direccion &&
+            registrado.barrio === barrio && registrado.items?.length === items.length &&
+            items.every((item, i) => {
+              const anterior = registrado.items[i];
+              return anterior.tipo === item.tipo && anterior.referenciaId === item.referenciaId &&
+                anterior.cantidad === item.cantidad && anterior.precioUnitario === item.precioUnitario;
+            });
+          if (!coincide) throw new Error('Identificador usado por otro pedido.');
+          return docRef.id;
+        }
+      }
+      const aplicar = await prepararPorcionesVenta(tx, tenantId, items, docRef.id);
+      aplicar();
+      tx.set(docRef, domicilio);
+      return docRef.id;
+    });
   } catch (error) {
     console.error('Error creating domicilio from POS:', error);
     throw error;

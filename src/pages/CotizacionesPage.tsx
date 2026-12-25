@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useNegocio } from '@/context/NegocioContext';
 import { useCotizaciones } from '@/hooks/useCotizaciones';
+import { useTransferenciaPos, validarTransferenciaPos } from '@/hooks/useTransferenciaPos';
 import { useFacturacion } from '@/hooks/useFacturacion';
 import { useInventario } from '@/hooks/useInventario';
 import { useKardex } from '@/hooks/useKardex';
@@ -46,10 +47,6 @@ import {
   generarCodigoCotizacion,
   generarUrlWhatsAppCotizacion,
 } from '@/utils/cotizacionesUtils';
-import {
-  calcularDesgloseFiscal,
-  formatearConsecutivoFiscal,
-} from '@/utils/facturacionUtils';
 import { formatCOP } from '@/utils/formatCOP';
 
 const ESTADOS_FILTRO: Array<{ id: 'todas' | EstadoCotizacion; label: string }> = [
@@ -64,6 +61,7 @@ const ESTADOS_FILTRO: Array<{ id: 'todas' | EstadoCotizacion; label: string }> =
 
 export const CotizacionesPage: FC = () => {
   const { negocioActual, usuarioNegocio, esSuperAdmin } = useNegocio();
+  const transferenciaActiva = useTransferenciaPos(negocioActual.id);
   const esAdmin = esSuperAdmin || usuarioNegocio?.rol === 'admin';
   const responsableNombre = usuarioNegocio?.nombre || 'Administrador';
 
@@ -85,7 +83,7 @@ export const CotizacionesPage: FC = () => {
   const { productos, combos } = useProductos();
   const { insumos } = useInventario();
   const { movimientos } = useKardex({ insumos, limite: 150 });
-  const { configuracion: configFiscal, asignarConsecutivo } = useFacturacion();
+  const { asignarConsecutivo } = useFacturacion();
 
   const [filtroEstado, setFiltroEstado] = useState<'todas' | EstadoCotizacion>('todas');
   const [filtroTipoEvento, setFiltroTipoEvento] = useState<'todos' | TipoEventoCotizacion>('todos');
@@ -139,6 +137,9 @@ export const CotizacionesPage: FC = () => {
   ) => {
     setGuardando(true);
     try {
+      if (input.anticipoMetodo === 'transferencia' && input.anticipoMonto) {
+        await validarTransferenciaPos(negocioActual.id, input.anticipoMetodo, input.anticipoMonto);
+      }
       if (cotizacionId) {
         await actualizar(cotizacionId, input);
         createToast(`✅ Cotización ${input.codigo || ''} actualizada.`, 'success');
@@ -196,6 +197,7 @@ export const CotizacionesPage: FC = () => {
   ) => {
     setProcesandoId(cotizacionId);
     try {
+      await validarTransferenciaPos(negocioActual.id, input.anticipoMetodo, input.anticipoMonto);
       let fotoPath = input.anticipoFotoPath;
       if (fotoFile && negocioActual?.id) {
         fotoPath = await uploadFotoTransferencia(fotoFile, negocioActual.id);
@@ -229,73 +231,7 @@ export const CotizacionesPage: FC = () => {
     const { cotizacion } = params;
     setProcesandoId(cotizacion.id);
     try {
-      let datosFiscales:
-        | {
-            consecutivoFiscal?: string;
-            baseGravable?: number;
-            valorImpuesto?: number;
-            tarifaImpuesto?: number;
-            tipoImpuesto?: 'inc' | 'iva' | 'ninguno';
-            resolucionDian?: string;
-            razonSocial?: string;
-            nombreComercial?: string;
-            nit?: string;
-            dv?: string;
-            regimen?: string;
-            responsabilidad?: string;
-            direccionFiscal?: string;
-            municipio?: string;
-            departamento?: string;
-            telefono?: string;
-            prefijo?: string;
-            rangoTexto?: string;
-            vigenciaTexto?: string;
-            leyenda?: string;
-          }
-        | undefined;
-
-      if (configFiscal?.habilitado) {
-        const desglose = calcularDesgloseFiscal(
-          cotizacion.totalCotizado,
-          configFiscal.tarifaDefault.porcentaje,
-          configFiscal.preciosIncluyenImpuesto,
-          configFiscal.tarifaDefault.tipo
-        );
-        let consecutivoFiscal: string;
-        try {
-          const cInfo = await asignarConsecutivo();
-          consecutivoFiscal = cInfo.consecutivoFiscal;
-        } catch {
-          consecutivoFiscal = formatearConsecutivoFiscal(
-            configFiscal.resolucion.prefijo,
-            configFiscal.resolucion.consecutivoActual
-          );
-        }
-
-        datosFiscales = {
-          consecutivoFiscal,
-          baseGravable: desglose.baseGravable,
-          valorImpuesto: desglose.valorImpuesto,
-          tarifaImpuesto: configFiscal.tarifaDefault.porcentaje,
-          tipoImpuesto: configFiscal.tarifaDefault.tipo,
-          resolucionDian: configFiscal.resolucion.numeroResolucion,
-          razonSocial: configFiscal.razonSocial,
-          nombreComercial: configFiscal.nombreComercial,
-          nit: configFiscal.nit,
-          dv: configFiscal.dv,
-          regimen: configFiscal.regimenFiscal,
-          responsabilidad: configFiscal.responsabilidad,
-          direccionFiscal: configFiscal.direccionFiscal,
-          municipio: configFiscal.municipio,
-          departamento: configFiscal.departamento,
-          telefono: configFiscal.telefonoContacto,
-          prefijo: configFiscal.resolucion.prefijo,
-          rangoTexto: `del ${configFiscal.resolucion.rangoInicial} al ${configFiscal.resolucion.rangoFinal}`,
-          vigenciaTexto: `hasta ${configFiscal.resolucion.fechaVencimiento}`,
-          leyenda: configFiscal.leyendaFiscal,
-        };
-      }
-
+      await validarTransferenciaPos(negocioActual.id, params.metodoPagoSaldo, cotizacion.saldoPendiente);
       const resultado = await convertirAVenta(
         cotizacion.id,
         {
@@ -308,12 +244,12 @@ export const CotizacionesPage: FC = () => {
           negocioSlug: negocioActual?.slug,
           negocioDireccion: negocioActual?.direccion,
           negocioTelefono: negocioActual?.telefono,
-          datosFiscales,
         },
         { productos, combos }
       );
 
       setCotizacionConvertir(null);
+      resultado.ticket.datosFiscales = await asignarConsecutivo(resultado.ventaId);
       setTicketConvertido(resultado.ticket);
       createToast(
         `🔥 ${cotizacion.codigo} convertida a Venta #${resultado.ventaId.slice(-6).toUpperCase()}${resultado.comandaId ? ' y enviada a Cocina KDS' : ''}.`,
@@ -608,6 +544,7 @@ export const CotizacionesPage: FC = () => {
 
       {/* Modales */}
       <CotizacionFormModal
+        transferenciaActiva={transferenciaActiva}
         isOpen={formModalOpen}
         onClose={() => {
           setFormModalOpen(false);
@@ -633,6 +570,7 @@ export const CotizacionesPage: FC = () => {
       />
 
       <RegistrarAnticipoCotizacionModal
+        transferenciaActiva={transferenciaActiva}
         cotizacion={cotizacionAnticipo}
         isOpen={Boolean(cotizacionAnticipo)}
         negocioNombre={negocioInfo.nombre}
@@ -643,6 +581,7 @@ export const CotizacionesPage: FC = () => {
       />
 
       <ConvertirCotizacionModal
+        transferenciaActiva={transferenciaActiva}
         cotizacion={cotizacionConvertir}
         isOpen={Boolean(cotizacionConvertir)}
         productos={productos}

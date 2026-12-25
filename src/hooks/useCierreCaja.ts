@@ -1,3 +1,5 @@
+import { getAbonosCartera } from '@/services/recaudoService';
+import { recaudoVenta } from '@/utils/recaudo';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { CierreCaja, Venta, Gasto, ArqueoEfectivo, TandaVitrina } from '../types';
 import { getCierreCajaHoy, getUltimosCierres, crearCierreCaja } from '../services/cierreCajaService';
@@ -5,7 +7,7 @@ import { getCajaHoy } from '../services/cajaService';
 import { getCortesXHoy, getMovimientosCajaHoy } from '../services/movimientosCajaService';
 import { getLiquidacionesDomiciliariosHoy } from '../services/liquidacionDomiciliariosService';
 import { useNegocio } from '../context/NegocioContext';
-import { collection, getDocs, query, where, Timestamp } from 'firebase/firestore';
+import { collection, getDocs, orderBy, query, where, Timestamp } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import {
   calcularEfectivoEsperadoTurno,
@@ -115,6 +117,7 @@ export function useCierreCaja(): UseCierreCajaResult {
         movimientosCajaHoy,
         cortesXHoy,
         liqDomiciliariosHoy,
+        abonos,
       ] = await Promise.all([
         getCierreCajaHoy(tenantId),
         getUltimosCierres(tenantId, 30),
@@ -124,7 +127,8 @@ export function useCierreCaja(): UseCierreCajaResult {
             collection(db, 'ventas'),
             where('negocioId', '==', tenantId),
             where('fecha', '>=', Timestamp.fromDate(hoyInicio)),
-            where('fecha', '<=', Timestamp.fromDate(hoyFin))
+            where('fecha', '<=', Timestamp.fromDate(hoyFin)),
+            orderBy('fecha', 'desc')
           )
         ),
         getDocs(
@@ -132,7 +136,8 @@ export function useCierreCaja(): UseCierreCajaResult {
             collection(db, 'gastos'),
             where('negocioId', '==', tenantId),
             where('fecha', '>=', Timestamp.fromDate(hoyInicio)),
-            where('fecha', '<=', Timestamp.fromDate(hoyFin))
+            where('fecha', '<=', Timestamp.fromDate(hoyFin)),
+            orderBy('fecha', 'desc')
           )
         ),
         getDocs(
@@ -140,12 +145,14 @@ export function useCierreCaja(): UseCierreCajaResult {
             collection(db, 'tandas_vitrina'),
             where('negocioId', '==', tenantId),
             where('fecha', '>=', Timestamp.fromDate(hoyInicio)),
-            where('fecha', '<=', Timestamp.fromDate(hoyFin))
+            where('fecha', '<=', Timestamp.fromDate(hoyFin)),
+            orderBy('fecha', 'desc')
           )
-        ).catch(() => ({ docs: [] })),
-        getMovimientosCajaHoy(tenantId).catch(() => []),
-        getCortesXHoy(tenantId).catch(() => []),
-        getLiquidacionesDomiciliariosHoy(tenantId).catch(() => []),
+        ),
+        getMovimientosCajaHoy(tenantId),
+        getCortesXHoy(tenantId),
+        getLiquidacionesDomiciliariosHoy(tenantId),
+        getAbonosCartera(tenantId, hoyInicio, hoyFin),
       ]);
 
       if (generation !== requestGenerationRef.current) return;
@@ -186,11 +193,16 @@ export function useCierreCaja(): UseCierreCajaResult {
         }
 
         if (v.metodoPago === 'transferencia') {
-          ventasTransferencia += total;
+          ventasTransferencia += recaudoVenta(v, docSnap.id);
         } else {
-          ventasEfectivo += total;
+          ventasEfectivo += recaudoVenta(v, docSnap.id);
         }
       });
+
+      for (const abono of abonos) {
+        if (abono.metodoPago === 'efectivo') ventasEfectivo += abono.monto;
+        else ventasTransferencia += abono.monto;
+      }
 
       let ventasTandas = 0;
       let ventasTandasEfectivo = 0;
@@ -267,6 +279,7 @@ export function useCierreCaja(): UseCierreCajaResult {
     } catch (err) {
       if (generation !== requestGenerationRef.current) return;
       const errMsg = err instanceof Error ? err.message : 'Error desconocido al cargar cierres de caja';
+      setResumenDia(RESUMEN_INICIAL);
       setError(errMsg);
     } finally {
       if (generation === requestGenerationRef.current) {
@@ -290,12 +303,15 @@ export function useCierreCaja(): UseCierreCajaResult {
     }
   ): Promise<string> => {
     try {
+      if (loading || error) throw new Error('Actualiza el recaudo antes de cerrar la caja.');
       const nuevoId = await crearCierreCaja(
         tenantId,
         resumenDia.totalVentas,
         resumenDia.totalGastos,
         notas,
         {
+          ventasEfectivo: resumenDia.ventasEfectivo,
+          ventasTransferencia: resumenDia.ventasTransferencia,
           ventasPos: resumenDia.ventasPos,
           ventasWhatsapp: resumenDia.ventasWhatsapp,
           ventasTandas: resumenDia.ventasTandas,

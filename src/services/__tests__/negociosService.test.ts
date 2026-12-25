@@ -155,6 +155,7 @@ describe('datos operativos del negocio', () => {
     expect(firestoreMocks.setDoc).toHaveBeenCalledExactlyOnceWith(
       { path: 'negocios/laparada' },
       {
+        id: 'laparada', slug: 'la-parada', nombre: 'La Parada', estado: 'activo', creadoEn: firestoreMocks.timestamp,
         telefono: '3109876543',
         direccion: 'Av. Libertadores # 10-20',
         ciudad: 'Cúcuta',

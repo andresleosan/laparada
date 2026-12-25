@@ -42,7 +42,10 @@ console.log('🔧 Inicializando Firebase con proyecto:', firebaseConfig.projectI
 const app = initializeApp(firebaseConfig);
 
 let appCheckConfigured = false;
-const useFirebaseEmulators = import.meta.env.DEV
+const ensayoLocal = import.meta.env.MODE === 'ensayo'
+  && firebaseConfig.projectId === 'demo-la-parada-rules-test'
+  && typeof location !== 'undefined' && location.hostname === '127.0.0.1';
+const useFirebaseEmulators = (import.meta.env.DEV || ensayoLocal)
   && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
 const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY?.trim();
 if (useFirebaseEmulators) {

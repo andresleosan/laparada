@@ -557,6 +557,9 @@ export async function convertirCotizacionAVentaYComanda(
         `La cotización ${cot.codigo} ya fue convertida anteriormente a la venta #${(cot.ventaId || '').slice(-6).toUpperCase()}.`
       );
     }
+    if (cot.anticipoMonto > 0 && cot.anticipoEstado !== 'verificado') {
+      throw new Error('Verifica el anticipo o retíralo antes de convertir la cotización.');
+    }
     if (cot.estado === 'rechazada') {
       throw new Error('No se puede convertir una cotización rechazada.');
     }
@@ -630,24 +633,6 @@ export async function convertirCotizacionAVentaYComanda(
       cotizacionId: cleanId,
       cotizacionCodigo: cot.codigo,
       ...(cot.anticipoMonto > 0 ? { anticipoAplicado: cot.anticipoMonto } : {}),
-      ...(input.datosFiscales?.consecutivoFiscal
-        ? { consecutivoFiscal: input.datosFiscales.consecutivoFiscal }
-        : {}),
-      ...(typeof input.datosFiscales?.baseGravable === 'number'
-        ? { baseGravable: input.datosFiscales.baseGravable }
-        : {}),
-      ...(typeof input.datosFiscales?.valorImpuesto === 'number'
-        ? { valorImpuesto: input.datosFiscales.valorImpuesto }
-        : {}),
-      ...(typeof input.datosFiscales?.tarifaImpuesto === 'number'
-        ? { tarifaImpuesto: input.datosFiscales.tarifaImpuesto }
-        : {}),
-      ...(input.datosFiscales?.tipoImpuesto
-        ? { tipoImpuesto: input.datosFiscales.tipoImpuesto }
-        : {}),
-      ...(input.datosFiscales?.resolucionDian
-        ? { resolucionDian: input.datosFiscales.resolucionDian }
-        : {}),
     };
 
     // 1. Escribir Venta oficial (sin campo `id`, cumpliendo firestore.rules)
@@ -838,6 +823,7 @@ export async function convertirCotizacionAVentaYComanda(
         }
       : {}),
     total: cotFinal.totalCotizado,
+    anticipoAplicado: cotFinal.anticipoMonto,
     metodoPago: input.metodoPagoSaldo,
     tipoEntrega: cotFinal.modalidadEntrega === 'domicilio_evento' ? 'domicilio' : 'mostrador',
     clienteNombre: clienteCompleto,
@@ -845,32 +831,6 @@ export async function convertirCotizacionAVentaYComanda(
     direccionEntrega: cotFinal.direccionEvento,
     barrioEntrega: cotFinal.barrioEvento,
     mesaNombre: `Evento ${cotFinal.codigo}`,
-    ...(input.datosFiscales?.consecutivoFiscal && input.datosFiscales.razonSocial
-      ? {
-          datosFiscales: {
-            razonSocial: input.datosFiscales.razonSocial,
-            nombreComercial: input.datosFiscales.nombreComercial,
-            nit: input.datosFiscales.nit || '',
-            dv: input.datosFiscales.dv,
-            regimen: input.datosFiscales.regimen || '',
-            responsabilidad: input.datosFiscales.responsabilidad || '',
-            direccionFiscal: input.datosFiscales.direccionFiscal || '',
-            municipio: input.datosFiscales.municipio || '',
-            departamento: input.datosFiscales.departamento || '',
-            telefono: input.datosFiscales.telefono,
-            consecutivoFiscal: input.datosFiscales.consecutivoFiscal,
-            numeroResolucion: input.datosFiscales.resolucionDian || '',
-            prefijo: input.datosFiscales.prefijo || '',
-            rangoTexto: input.datosFiscales.rangoTexto || '',
-            vigenciaTexto: input.datosFiscales.vigenciaTexto || '',
-            baseGravable: input.datosFiscales.baseGravable,
-            impuesto: input.datosFiscales.valorImpuesto,
-            tarifa: input.datosFiscales.tarifaImpuesto,
-            tipoImpuesto: input.datosFiscales.tipoImpuesto,
-            leyenda: input.datosFiscales.leyenda,
-          },
-        }
-      : {}),
   };
 
   return {

@@ -14,6 +14,7 @@ import {
 import { formatCOP } from '@/utils/formatCOP';
 
 export interface RegistrarAnticipoCotizacionModalProps {
+  transferenciaActiva?: boolean;
   cotizacion: CotizacionComercial | null;
   isOpen: boolean;
   negocioNombre?: string;
@@ -28,6 +29,7 @@ export interface RegistrarAnticipoCotizacionModalProps {
 }
 
 export function RegistrarAnticipoCotizacionModal({
+  transferenciaActiva = false,
   cotizacion,
   isOpen,
   negocioNombre = 'La Parada',
@@ -38,7 +40,7 @@ export function RegistrarAnticipoCotizacionModal({
 }: RegistrarAnticipoCotizacionModalProps) {
   const titleId = `anticipo-cot-${useId().replace(/:/g, '')}`;
   const [monto, setMonto] = useState('0');
-  const [metodo, setMetodo] = useState<MetodoPago>('transferencia');
+  const [metodo, setMetodo] = useState<MetodoPago>('efectivo');
   const [estadoAnticipo, setEstadoAnticipo] =
     useState<EstadoAnticipoCotizacion>('verificado');
   const [referencia, setReferencia] = useState('');
@@ -53,7 +55,7 @@ export function RegistrarAnticipoCotizacionModal({
         ? cotizacion.anticipoMonto
         : Math.round(cotizacion.totalCotizado * 0.5);
     setMonto(String(sugerido));
-    setMetodo(cotizacion.anticipoMetodo || 'transferencia');
+    setMetodo(cotizacion.anticipoMonto ? cotizacion.anticipoMetodo || 'efectivo' : 'efectivo');
     setEstadoAnticipo(
       cotizacion.anticipoEstado === 'sin_anticipo' ? 'verificado' : cotizacion.anticipoEstado
     );
@@ -202,6 +204,7 @@ export function RegistrarAnticipoCotizacionModal({
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={!transferenciaActiva}
                 aria-pressed={metodo === 'transferencia'}
                 onClick={() => setMetodo('transferencia')}
                 className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border text-xs font-bold transition-colors ${
@@ -211,7 +214,7 @@ export function RegistrarAnticipoCotizacionModal({
                 }`}
               >
                 <QrCode className="h-4 w-4" aria-hidden="true" />
-                <span>Transferencia / Nequi</span>
+                <span>{transferenciaActiva ? 'Transferencia' : 'Transferencia no disponible'}</span>
               </button>
               <button
                 type="button"
@@ -310,7 +313,7 @@ export function RegistrarAnticipoCotizacionModal({
             </button>
             <button
               type="submit"
-              disabled={procesando}
+              disabled={procesando || (montoInt > 0 && metodo === 'transferencia' && !transferenciaActiva)}
               className="inline-flex min-h-[44px] flex-[1.5] items-center justify-center gap-2 rounded-xl bg-gold-400 px-4 text-xs font-black text-black hover:bg-gold-500 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />

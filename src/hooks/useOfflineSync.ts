@@ -11,11 +11,13 @@ import type {
 import {
   contarVentasPendientes,
   guardarVentaOffline,
+  enviarVentaPendiente,
+  solicitarAnulacionOffline,
   obtenerVentasPendientes,
   sincronizarVentasPendientes,
   eliminarVentaPendiente,
 } from '@/services/offlineSyncService';
-import { registrarVenta } from '@/services/ventasService';
+import { anularVentaPorVoz } from '@/services/ventasService';
 
 export interface GuardarVentaParams {
   items: ItemVenta[];
@@ -33,7 +35,6 @@ export interface GuardarVentaParams {
   clienteTelefono?: string;
   clienteNombre?: string;
   fotoTransferenciaPath?: string;
-  consecutivoFiscal?: string;
   baseGravable?: number;
   valorImpuesto?: number;
   tarifaImpuesto?: number;
@@ -44,6 +45,34 @@ export interface GuardarVentaParams {
 export type GuardarVentaResultado =
   | { guardadoEn: 'nube'; ventaId: string }
   | { guardadoEn: 'offline'; ventaOffline: VentaPendienteOffline };
+
+// Persistir primero permite recuperar el mismo cobro si se cierra la pestaña durante el commit.
+export async function guardarCobro(negocioId: string, params: GuardarVentaParams): Promise<GuardarVentaResultado> {
+  const ventaOffline = await guardarVentaOffline(negocioId, { ...params, tipoEntrega: params.tipoEntrega || 'mostrador' });
+  if (!navigator.onLine) return { guardadoEn: 'offline', ventaOffline };
+
+  let ventaId: string;
+  try {
+    ventaId = await enviarVentaPendiente(ventaOffline);
+  } catch (error) {
+    const codigo = (error as { code?: string })?.code;
+    const transitorio = ['unavailable', 'deadline-exceeded', 'aborted', 'cancelled', 'internal', 'unknown', 'resource-exhausted'];
+    if (!navigator.onLine || (codigo && transitorio.includes(codigo)) ||
+        (error instanceof Error && /network|offline|timeout|failed to fetch/i.test(error.message))) {
+      return { guardadoEn: 'offline', ventaOffline };
+    }
+    // Un rechazo de validación o permisos no equivale a un cobro exitoso.
+    await eliminarVentaPendiente(ventaOffline.id, negocioId);
+    throw error;
+  }
+  try {
+    await eliminarVentaPendiente(ventaOffline.id, negocioId);
+  } catch {
+    // El servidor confirmó el cobro. La siguiente sincronización reconciliará el mismo ID.
+    console.warn('Venta confirmada con limpieza local pendiente.');
+  }
+  return { guardadoEn: 'nube', ventaId };
+}
 
 export function useOfflineSync(negocioId: string) {
   const [isOnline, setIsOnline] = useState<boolean>(() => {
@@ -110,76 +139,31 @@ export function useOfflineSync(negocioId: string) {
     [negocioId, refrescarPendientes]
   );
 
-  // Guarda venta intentando nube primero (si está online) y fallback a IndexedDB si falla la red o si está offline
   const guardarVentaConFallback = useCallback(
     async (params: GuardarVentaParams): Promise<GuardarVentaResultado> => {
-      const tipoEntrega = params.tipoEntrega || 'mostrador';
-
-      // 1. Si está conectado, intentar registrar en la nube
-      if (navigator.onLine) {
-        try {
-          const ventaId = await registrarVenta(
-            negocioId,
-            params.items,
-            params.total,
-            params.metodoPago,
-            params.direccion,
-            params.clienteTelefono,
-            params.fotoTransferenciaPath,
-            tipoEntrega,
-            params.clienteNombre,
-            params.barrio,
-            undefined,
-            {
-              subtotal: params.subtotal,
-              descuento: params.descuento,
-              descuentoMotivo: params.descuentoMotivo,
-              propina: params.propina,
-              consecutivoFiscal: params.consecutivoFiscal,
-              baseGravable: params.baseGravable,
-              valorImpuesto: params.valorImpuesto,
-              tarifaImpuesto: params.tarifaImpuesto,
-              tipoImpuesto: params.tipoImpuesto,
-              resolucionDian: params.resolucionDian,
-              tipoServicio: params.tipoServicio,
-              costoEmpaque: params.costoEmpaque,
-            }
-          );
-          return { guardadoEn: 'nube', ventaId };
-        } catch (error) {
-          // Si falló por falta de conectividad o timeout de red, caemos a almacenamiento offline
-          console.warn('Fallo de red en registro directo. Guardando en cola offline:', error);
-        }
-      }
-
-      // 2. Almacenar offline en IndexedDB
-      const ventaOffline = await guardarVentaOffline(negocioId, {
-        items: params.items,
-        total: params.total,
-        subtotal: params.subtotal,
-        descuento: params.descuento,
-        descuentoMotivo: params.descuentoMotivo,
-        propina: params.propina,
-        metodoPago: params.metodoPago,
-        tipoEntrega,
-        tipoServicio: params.tipoServicio,
-        costoEmpaque: params.costoEmpaque,
-        direccion: params.direccion,
-        barrio: params.barrio,
-        clienteTelefono: params.clienteTelefono,
-        clienteNombre: params.clienteNombre,
-        consecutivoFiscal: params.consecutivoFiscal,
-        baseGravable: params.baseGravable,
-        valorImpuesto: params.valorImpuesto,
-        tarifaImpuesto: params.tarifaImpuesto,
-        tipoImpuesto: params.tipoImpuesto,
-        resolucionDian: params.resolucionDian,
-      });
-
+      const resultado = await guardarCobro(negocioId, params);
       await refrescarPendientes();
-      return { guardadoEn: 'offline', ventaOffline };
+      return resultado;
     },
     [negocioId, refrescarPendientes]
+  );
+
+  const anularCobroPorVoz = useCallback(
+    async (id: string, nombre?: string): Promise<boolean> => {
+      const esLocal = !id.startsWith('pos_');
+      if (esLocal && await solicitarAnulacionOffline(id, negocioId, nombre || 'Administrador')) {
+        await refrescarPendientes();
+        if (navigator.onLine) {
+          await sincronizarAhora();
+          return (await obtenerVentasPendientes(negocioId)).some(v => v.id === id);
+        }
+        return true;
+      }
+      // Si ya salió de la cola, usar el mismo ID determinista de Firestore.
+      await anularVentaPorVoz(esLocal ? 'pos_' + negocioId + '_' + id : id, negocioId, nombre);
+      return false;
+    },
+    [negocioId, refrescarPendientes, sincronizarAhora]
   );
 
   // Listener de eventos online/offline del navegador
@@ -191,6 +175,8 @@ export function useOfflineSync(negocioId: string) {
         .then((total) => {
           if (total > 0) {
             void sincronizarAhora();
+          } else {
+            setVentasPendientes([]);
           }
         })
         .catch(() => {});
@@ -203,8 +189,9 @@ export function useOfflineSync(negocioId: string) {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Carga inicial de pendientes
-    void refrescarPendientes();
+    // Una recarga online no genera por sí sola un evento de reconexión.
+    if (negocioId && navigator.onLine) handleOnline();
+    else void refrescarPendientes();
 
     return () => {
       window.removeEventListener('online', handleOnline);
@@ -221,6 +208,7 @@ export function useOfflineSync(negocioId: string) {
     sincronizarAhora,
     guardarVentaConFallback,
     descartarVentaPendiente,
+    anularCobroPorVoz,
     refrescarPendientes,
   };
 }

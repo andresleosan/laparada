@@ -1,3 +1,4 @@
+import { descuentoWeb } from '../firebase-functions/src/orders/cuponStorefront';
 import { describe, expect, it } from 'vitest';
 import {
   calculateOrderItems,
@@ -122,5 +123,58 @@ describe('contrato de pedidos públicos', () => {
         ])
       )
     ).toThrow(/menor al total/);
+  });
+});
+
+describe('cupones de la tienda web', () => {
+  const cupon = {
+    negocioId: 'laparada', tipo: 'cupon_descuento', codigoCupon: 'FIESTA',
+    activo: true, canales: ['storefront'], tipoDescuento: 'porcentaje', valorDescuento: 20,
+    fechaFin: '2026-12-24', horaInicio: '18:00', horaFin: '23:59', productoIds: ['a'],
+  };
+  const items = [{ referenciaId: 'a', subtotal: 10000 }, { referenciaId: 'b', subtotal: 30000 }];
+  const ahora = Date.parse('2026-12-25T04:30:00Z');
+  it('usa la fecha de Colombia y limita el beneficio a productos elegibles', () => {
+    expect(descuentoWeb(cupon, 'laparada', 'fiesta', items, ahora)).toBe(2000);
+    expect(descuentoWeb({ ...cupon, topeDescuentoMaximoCOP: 1500 }, 'laparada', 'FIESTA', items, ahora)).toBe(1500);
+    expect(descuentoWeb(cupon, 'laparada', 'fiesta', items, ahora + 3600000)).toBe(0);
+  });
+  it('impide usar otro negocio, canal, cupo o compra inferior al mínimo', () => {
+    for (const cambios of [
+      { negocioId: 'otro' }, { canales: ['pos'] }, { limiteUsos: 2, usosActuales: 2 },
+      { montoMinimoSubtotal: 40001 }, { activo: false }, { productoIds: ['inexistente'] },
+    ]) {
+      expect(descuentoWeb({ ...cupon, ...cambios }, 'laparada', 'FIESTA', items, ahora)).toBe(0);
+    }
+  });
+});
+
+describe('opciones validadas en pedido web y QR', () => {
+  const seleccion = { grupoId: 'bebida', opcionId: 'cola' };
+  const combo = {
+    negocioId: 'laparada', nombre: 'Menú', disponible: true, precioEspecial: 16000, esPersonalizable: true,
+    gruposEleccion: [{
+      id: 'bebida', nombre: 'Bebida', obligatorio: true, maxSelecciones: 1,
+      opciones: [
+        { id: 'cola', nombre: 'Gaseosa', productoId: 'bebida-1' },
+        { id: 'te', nombre: 'Té', disponible: false },
+      ],
+    }],
+  };
+  const calcular = (elecciones: unknown[]) => calculateOrderItems(parsePublicOrderInput(validPayload({
+    items: [{ tipo: 'combo', referenciaId: 'menu', cantidad: 1, elecciones }],
+  })), new Map([['combo:menu', combo]]));
+  it('usa los identificadores y nombres de catálogo para descontar la opción correcta', () => {
+    expect(calcular([seleccion]).items[0]).toMatchObject({
+      subtotal: 16000, eleccionesCombo: [{ ...seleccion, productoId: 'bebida-1', opcionNombre: 'Gaseosa' }],
+    });
+  });
+  it('valida grupos requeridos y no admite elección extra, precio o producto arbitrario', () => {
+    for (const elecciones of [
+      [], [seleccion, seleccion], [{ ...seleccion, opcionId: 'te' }], [{ ...seleccion, productoId: 'otro' }],
+      [{ ...seleccion, recargoCOP: 0 }], [{ ...seleccion, grupoId: 'otro' }],
+    ]) {
+      expect(() => calcular(elecciones)).toThrow(PublicOrderError);
+    }
   });
 });

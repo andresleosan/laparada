@@ -1,3 +1,4 @@
+import { enlaceContactoPublico } from './contactoPublico';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
   Briefcase,
@@ -32,7 +33,6 @@ import {
   formatearTipoEvento,
 } from '@/utils/cotizacionesUtils';
 import { formatCOP } from '@/utils/formatCOP';
-import { generarUrlWhatsAppReserva } from '@/utils/reservasUtils';
 
 export interface StorefrontCotizacionEventoModalProps {
   isOpen: boolean;
@@ -387,8 +387,7 @@ export function StorefrontCotizacionEventoModal({
 
   const urlWhatsApp = useMemo(() => {
     if (!solicitudConfirmada) return '#';
-    const telefonoDestino = negocioTelefono || '573000000000';
-    return generarUrlWhatsAppReserva(telefonoDestino, mensajeWhatsApp);
+    return enlaceContactoPublico(negocioTelefono, mensajeWhatsApp);
   }, [solicitudConfirmada, negocioTelefono, mensajeWhatsApp]);
 
   const handleCopiarResumen = async () => {
@@ -460,14 +459,14 @@ export function StorefrontCotizacionEventoModal({
                       Radicado {solicitudConfirmada.radicado}
                     </span>
                     <h3 className="font-display text-lg font-black text-white">
-                      ¡Resumen listo para enviar por WhatsApp!
+                      ¡Resumen de cotización listo!
                     </h3>
                     <p className="text-xs text-neutral-300">
                       Tu estimación para{' '}
                       <strong className="text-white">
                         {solicitudConfirmada.empresa || solicitudConfirmada.clienteNombre}
                       </strong>{' '}
-                      ({solicitudConfirmada.invitados} invitados) está lista. Envía el mensaje a{' '}
+                      ({solicitudConfirmada.invitados} invitados) está lista. Presenta este resumen a{' '}
                       {negocioNombre} para recibir la propuesta formal y separar la fecha.
                     </p>
                   </div>
@@ -538,7 +537,7 @@ export function StorefrontCotizacionEventoModal({
               </div>
 
               <div className="flex flex-col gap-3 sm:flex-row">
-                <a
+                {urlWhatsApp ? <a
                   href={urlWhatsApp}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -547,7 +546,11 @@ export function StorefrontCotizacionEventoModal({
                 >
                   <MessageCircle size={18} aria-hidden="true" />
                   <span>Enviar Cotización por WhatsApp</span>
-                </a>
+                </a> : (
+                <p role="status" data-testid="storefront-sin-contacto" className="flex-1 text-sm text-neutral-300">
+                  Contacto directo no disponible. La solicitud no se ha enviado.
+                </p>
+              )}
 
                 <button
                   type="button"

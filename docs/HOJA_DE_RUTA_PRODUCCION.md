@@ -1288,8 +1288,9 @@ Las tareas completadas son cambios técnicos. Los criterios de aceptación opera
 
 - [ ] **Tarea 122 — Confirmar sede, contacto, horarios, personal, tarifas, mesas, menú y existencias reales.** `Argon (Medium)`
 - [ ] **Tarea 123 — Validar datos fiscales, cuentas y PUC con el operador antes de habilitar los servicios que correspondan.** `Argon (High)`
-- [ ] **Tarea 124 — Aprobar costes y retención, activar copia administrada, probarla en una base aislada y decidir sobre el registro heredado.** `Argon (High)`
-- [ ] **Tarea 125 — Confirmar responsables, presupuesto y canal. Verificar recepción de una alerta y su recuperación.** `Argon (Medium)`
+- [x] **Tarea 127 — Copia diaria y recuperación puntual de siete días autorizadas y activas. Correo vinculado a las tres políticas de alerta.** `Argon (High)`
+- [ ] **Tarea 124 — Validar la primera copia diaria completada y decidir la retención del registro heredado.** `Argon (High)`
+- [ ] **Tarea 125 — Definir suplente y presupuesto. Verificar recepción de una alerta y su recuperación.** `Argon (Medium)`
 - [ ] **Tarea 126 — Aceptación en la caja física, impresión y lectura privada autorizada en ambos alojamientos.** `Argon (High)`
 
 WhatsApp queda aplazado por solicitud del propietario.

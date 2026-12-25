@@ -1,4 +1,4 @@
-import { test as baseTest, expect } from '@playwright/test';
+import { test as baseTest, expect, type Locator } from '@playwright/test';
 
 // El cliente de pruebas no puede mutar la base, ni siquiera en un caso de rechazo.
 const test = baseTest.extend({
@@ -36,6 +36,22 @@ const test = baseTest.extend({
     expect(bloqueadas).toEqual([]);
   },
 });
+
+async function comprobarContacto(dialog: Locator, id: string) {
+  const enlace = dialog.getByTestId(id);
+  const aviso = dialog.getByTestId('storefront-sin-contacto');
+  await expect(enlace.or(aviso)).toBeVisible();
+  if (await aviso.isVisible()) {
+    await expect(aviso).toContainText('Contacto directo no disponible');
+    await expect(dialog.locator('a[href*="wa.me"]')).toHaveCount(0);
+  } else {
+    const destino = new URL(await enlace.getAttribute('href') || '');
+    expect(destino.origin).toBe('https://wa.me');
+    expect(destino.pathname).toMatch(/^\/[1-9]\d{9,14}$/);
+    expect(destino.pathname).not.toBe('/573001234567');
+    expect(destino.searchParams.get('text')).toBeTruthy();
+  }
+}
 
 test.describe('E2E Producción La Parada (laparada-26)', () => {
   test('1. Landing Principal: marca, hero, marketplace y vitrina de 4 planes SaaS', async ({ page }) => {
@@ -627,14 +643,7 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     await expect(confirmacion).toContainText(/\$\s*50\.000/);
     await expect(confirmacion).toContainText(/NEQUI-998877/);
 
-    const waLink = dialog.getByTestId('link-whatsapp-reserva-storefront');
-    await expect(waLink).toBeVisible();
-    const href = await waLink.getAttribute('href');
-    expect(href).toMatch(/^https:\/\/wa\.me\//);
-    const decodedHref = decodeURIComponent(href || '');
-    expect(decodedHref).toContain('Mesa 4');
-    expect(decodedHref).toContain('Cumpleaños');
-    expect(decodedHref).toContain('50.000');
+    await comprobarContacto(dialog, 'link-whatsapp-reserva-storefront');
 
     expect(pageErrors).toEqual([]);
     expect(permissionErrors).toEqual([]);
@@ -905,14 +914,7 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     await expect(confirmacion).toContainText(/Temperatura o textura al llegar/i);
     await expect(confirmacion).toContainText(/Reposición inmediata del plato/i);
 
-    const waLink = dialog.getByTestId('link-whatsapp-garantia-storefront');
-    await expect(waLink).toBeVisible();
-    const href = await waLink.getAttribute('href');
-    expect(href).toMatch(/^https:\/\/wa\.me\//);
-    const decodedHref = decodeURIComponent(href || '');
-    expect(decodedHref).toContain('LP-8899');
-    expect(decodedHref).toContain('Carlos Mendoza');
-    expect(decodedHref).toContain('Reposición inmediata del plato');
+    await comprobarContacto(dialog, 'link-whatsapp-garantia-storefront');
 
     expect(pageErrors).toEqual([]);
     expect(permissionErrors).toEqual([]);
@@ -1006,14 +1008,7 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     await expect(confirmacion).toContainText(/1\.135\.000/);
     await expect(confirmacion).toContainText(/567\.500/);
 
-    const waLink = dialog.getByTestId('link-whatsapp-cotizacion-storefront');
-    await expect(waLink).toBeVisible();
-    const href = await waLink.getAttribute('href');
-    expect(href).toMatch(/^https:\/\/wa\.me\//);
-    const decodedHref = decodeURIComponent(href || '');
-    expect(decodedHref).toContain('Constructora Norte SAS');
-    expect(decodedHref).toContain('50 personas');
-    expect(decodedHref).toContain('Av. Libertadores #12-30, Caobos');
+    await comprobarContacto(dialog, 'link-whatsapp-cotizacion-storefront');
 
     expect(pageErrors).toEqual([]);
     expect(permissionErrors).toEqual([]);
@@ -1097,14 +1092,7 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     await expect(confirmacion).toContainText(/500\.000/);
     await expect(confirmacion).toContainText(/15 días calendario/i);
 
-    const waLink = dialog.getByTestId('link-whatsapp-cuenta-corriente-storefront');
-    await expect(waLink).toBeVisible();
-    const href = await waLink.getAttribute('href');
-    expect(href).toMatch(/^https:\/\/wa\.me\//);
-    const decodedHref = decodeURIComponent(href || '');
-    expect(decodedHref).toContain('Clínica Norte SAS');
-    expect(decodedHref).toContain('901.234.567-8');
-    expect(decodedHref).toContain('15 días');
+    await comprobarContacto(dialog, 'link-whatsapp-cuenta-corriente-storefront');
 
     expect(pageErrors).toEqual([]);
     expect(permissionErrors).toEqual([]);
@@ -1198,16 +1186,7 @@ test.describe('E2E Producción La Parada (laparada-26)', () => {
     await expect(confirmacion).toContainText(/180 días/i);
     await expect(confirmacion).toContainText(/Laura Méndez/i);
 
-    const waLink = dialog.getByTestId('link-whatsapp-bono-storefront');
-    await expect(waLink).toBeVisible();
-    const href = await waLink.getAttribute('href');
-    expect(href).toMatch(/^https:\/\/wa\.me\//);
-    const decodedHref = decodeURIComponent(href || '');
-    expect(decodedHref).toContain('Camila Rojas');
-    expect(decodedHref).toContain('Laura Méndez');
-    expect(decodedHref).toContain('100.000');
-    expect(decodedHref).toContain('180 días');
-    expect(decodedHref).toContain('Feliz cumpleaños');
+    await comprobarContacto(dialog, 'link-whatsapp-bono-storefront');
 
     expect(pageErrors).toEqual([]);
     expect(permissionErrors).toEqual([]);

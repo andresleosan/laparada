@@ -303,7 +303,7 @@ export function RastreoPedidoPage() {
 
             {/* Acciones y Contacto WhatsApp */}
             <div className="space-y-3 pt-2">
-              <a
+              {whatsappUrl && <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -311,7 +311,7 @@ export function RastreoPedidoPage() {
               >
                 <MessageCircle size={18} />
                 <span>¿Necesitas ayuda? Escríbenos a WhatsApp</span>
-              </a>
+              </a>}
 
               <Link
                 to={urlTienda}

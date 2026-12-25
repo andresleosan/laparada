@@ -1,3 +1,4 @@
+import { enlaceContactoPublico } from '@/components/storefront/contactoPublico';
 // src/services/sarinWebAssistant.ts
 import type { Producto, Combo } from '@/types';
 import { DEFAULT_NEGOCIO_ID } from '@/types/negocio';
@@ -37,11 +38,10 @@ function normalizar(texto: string): string {
     .trim();
 }
 
-function generarEnlaceWhatsApp(telefono?: string, mensaje = 'Hola, quiero hacer un pedido'): string {
-  const cel = (telefono || '3001234567').replace(/\D/g, '');
-  const celNorm = cel.startsWith('57') ? cel : `57${cel}`;
-  return `https://wa.me/${celNorm}?text=${encodeURIComponent(mensaje)}`;
+function generarEnlaceWhatsApp(telefono?: string, mensaje = 'Hola, quiero hacer un pedido'): string | undefined {
+  return enlaceContactoPublico(telefono, mensaje) || undefined;
 }
+
 
 /**
  * Saludo de bienvenida automático e interactivo para Sarin en el chat web.
@@ -98,6 +98,7 @@ export function responderMensajeSarinWeb(contexto: ContextoSarinWeb): RespuestaS
       telefonoNegocio,
       `Hola ${negocioNombre}, quiero consultar la carta y hacer un pedido.`
     );
+    if (!waLink) return { texto: 'El local todavía no ha publicado un contacto de atención. Puedes consultar la carta y pedir en la tienda.', sugerencias: ['Ver menú'] };
     return {
       texto:
         `El canal de atención inteligente de *${negocioNombre}* ha alcanzado su límite operativo de hoy. ` +
@@ -119,6 +120,7 @@ export function responderMensajeSarinWeb(contexto: ContextoSarinWeb): RespuestaS
       telefonoNegocio,
       `Hola ${negocioNombre}, solicito atención personalizada con un asesor humano.`
     );
+    if (!waLink) return { texto: 'El local todavía no ha publicado un contacto de atención. Puedes consultar la carta y pedir en la tienda.', sugerencias: ['Ver menú'] };
     return {
       texto:
         `¡Con gusto! He notificado al equipo de *${negocioNombre}*. ` +
@@ -142,7 +144,7 @@ export function responderMensajeSarinWeb(contexto: ContextoSarinWeb): RespuestaS
       texto:
         `En *${negocioNombre}* operamos con pagos directos y transparentes, sin sobrecostos:\n\n` +
         `💵 *Efectivo contra entrega*: pagas al recibir tu pedido en la mesa o en tu puerta.\n` +
-        `📲 *Transferencias directas*: Nequi, Daviplata o Bancolombia coordinadas al momento de despachar.\n\n` +
+        `📲 *Transferencias directas*: Solo puedes elegir transferencia si aparece habilitada al confirmar el pedido. Verifica la cuenta con el negocio antes de pagar.\n\n` +
         `¡Cero comisiones ni pasarelas intermediarias!`,
       sugerencias: ['¿Hacen domicilios?', 'Ver productos', 'Armar pedido'],
     };
@@ -167,7 +169,7 @@ export function responderMensajeSarinWeb(contexto: ContextoSarinWeb): RespuestaS
         `¡Sí contamos con servicio a domicilio! Los platos se preparan frescos al momento en que confirmas tu orden. ` +
         `${textoUbicacion}\n\n` +
         `El costo del envío y tiempo estimado se coordinan según tu barrio o dirección exacta.`,
-      sugerencias: ['Ver menú', '¿Cómo pagar?', 'Pedir por WhatsApp'],
+      sugerencias: ['Ver menú', '¿Cómo pagar?'],
       whatsappLink: generarEnlaceWhatsApp(telefonoNegocio, `Hola ${negocioNombre}, ¿cuál es la cobertura de domicilios?`),
     };
   }

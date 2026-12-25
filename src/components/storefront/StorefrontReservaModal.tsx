@@ -1,3 +1,4 @@
+import { enlaceContactoPublico } from './contactoPublico';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
   Banknote,
@@ -24,7 +25,6 @@ import {
   construirMensajeConfirmacionReservaWhatsApp,
   evaluarDisponibilidadMesasParaReserva,
   formatearOcasionReserva,
-  generarUrlWhatsAppReserva,
 } from '@/utils/reservasUtils';
 
 export interface StorefrontReservaModalProps {
@@ -170,7 +170,7 @@ export function StorefrontReservaModal({
       reserva: reservaConfirmada,
       negocioNombre,
     });
-    return generarUrlWhatsAppReserva(negocioTelefono || '3001234567', mensaje);
+    return enlaceContactoPublico(negocioTelefono, mensaje);
   }, [reservaConfirmada, negocioNombre, negocioTelefono]);
 
   if (!isOpen) return null;
@@ -285,8 +285,8 @@ export function StorefrontReservaModal({
                 ¡Solicitud de Reserva Lista!
               </h3>
               <p className="text-xs text-neutral-300 leading-relaxed">
-                Envía este resumen por WhatsApp para que el equipo de{' '}
-                <strong className="text-amber-300">{negocioNombre}</strong> confirme tu mesa al instante.
+                Presenta este resumen al equipo de{' '}
+                <strong className="text-amber-300">{negocioNombre}</strong> para confirmar tu mesa.
               </p>
             </div>
 
@@ -340,7 +340,7 @@ export function StorefrontReservaModal({
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-              <a
+              {urlWhatsAppConfirmacion ? <a
                 data-testid="link-whatsapp-reserva-storefront"
                 href={urlWhatsAppConfirmacion}
                 target="_blank"
@@ -349,7 +349,11 @@ export function StorefrontReservaModal({
               >
                 <MessageCircle className="h-4 w-4" aria-hidden="true" />
                 <span>Confirmar Reserva por WhatsApp</span>
-              </a>
+              </a> : (
+                <p role="status" data-testid="storefront-sin-contacto" className="flex-1 text-sm text-neutral-300">
+                  Contacto directo no disponible. La solicitud no se ha enviado.
+                </p>
+              )}
               <button
                 type="button"
                 onClick={() => setReservaConfirmada(null)}

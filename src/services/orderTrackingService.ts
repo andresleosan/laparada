@@ -1,3 +1,4 @@
+import { enlaceContactoPublico } from '@/components/storefront/contactoPublico';
 // src/services/orderTrackingService.ts
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
@@ -144,10 +145,7 @@ export function buildWhatsAppHelpUrl(
   nombreNegocio: string = 'La Parada',
   codigoPedido?: string
 ): string {
-  const digits = (telefono || '3001234567').replace(/\D/g, '');
-  const normalizedPhone = digits.startsWith('57') ? digits : `57${digits}`;
   const ref = codigoPedido ? ` mi pedido *#${codigoPedido}*` : ' mi pedido';
-  const texto = encodeURIComponent(`Hola ${nombreNegocio}, quisiera consultar el estado de${ref}. 🛵🍔`);
-  return `https://wa.me/${normalizedPhone}?text=${texto}`;
+  return enlaceContactoPublico(telefono, `Hola ${nombreNegocio}, quisiera consultar el estado de${ref}. 🛵🍔`);
 }
 

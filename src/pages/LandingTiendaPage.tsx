@@ -1,3 +1,4 @@
+import { enlaceContactoPublico, telefonoPublico } from '@/components/storefront/contactoPublico';
 // src/pages/LandingTiendaPage.tsx
 import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -172,13 +173,6 @@ function getAuthErrorInfo(err: unknown): { code?: string; message?: string } {
   return {};
 }
 
-function buildStorefrontWhatsAppUrl(telefono?: string, nombreNegocio = 'La Parada'): string {
-  const configuredPhone = telefono || (import.meta.env.VITE_WHATSAPP_PHONE as string | undefined) || '3001234567';
-  const digits = configuredPhone.replace(/\D/g, '');
-  const normalizedPhone = digits.startsWith('57') ? digits : `57${digits}`;
-  const mensaje = encodeURIComponent(`Hola ${nombreNegocio}, quiero hacer un pedido`);
-  return `https://wa.me/${normalizedPhone}?text=${mensaje}`;
-}
 
 // Determina el tipo de plato y estilo para placeholders gastronómicos elegantes
 function getCategoryTag(nombre: string): { label: string; tagColor: string } {
@@ -273,6 +267,9 @@ export function LandingTiendaPage() {
 
   const activeNegocioId = negocioActual?.id || DEFAULT_NEGOCIO_ID;
   const nombreTienda = negocioActual?.nombre || 'La Parada';
+  const contacto = telefonoPublico(negocioActual?.telefono)
+    || (activeNegocioId === DEFAULT_NEGOCIO_ID ? telefonoPublico(import.meta.env.VITE_WHATSAPP_PHONE) : undefined);
+  const enlaceContacto = enlaceContactoPublico(contacto, 'Hola ' + nombreTienda + ', quiero hacer un pedido');
   const disponibilidadNegocio = useMemo(
     () => evaluarDisponibilidadNegocio(negocioActual?.configHorarios),
     [negocioActual?.configHorarios]
@@ -994,15 +991,15 @@ export function LandingTiendaPage() {
                 : 'Punto físico & Domicilios'}
             </span>
           </span>
-          <a
-            href={buildStorefrontWhatsAppUrl(negocioActual?.telefono, nombreTienda)}
+          {enlaceContacto ? <a
+            href={enlaceContacto}
             target="_blank"
             rel="noopener noreferrer"
             className="text-emerald-400 hover:text-emerald-300 font-semibold flex items-center gap-1 transition-colors"
           >
             <Phone size={12} />
             <span>WhatsApp Directo</span>
-          </a>
+          </a> : <span>Contacto directo no disponible</span>}
           </div>
         </div>
       </div>
@@ -2211,7 +2208,7 @@ export function LandingTiendaPage() {
                   inputMode="tel"
                   value={telefonoCliente}
                   onChange={(e) => setTelefonoCliente(e.target.value)}
-                  placeholder="Ej: 3001234567"
+                  placeholder="Tu número de celular"
                   required
                 />
               </div>
@@ -2762,7 +2759,7 @@ export function LandingTiendaPage() {
             onClose={() => setModalReservaAbierto(false)}
             negocioId={activeNegocioId}
             negocioNombre={nombreTienda}
-            negocioTelefono={negocioActual?.telefono}
+            negocioTelefono={contacto}
           />
         </Suspense>
       )}
@@ -2789,7 +2786,7 @@ export function LandingTiendaPage() {
             isOpen={modalGarantiaAbierto}
             onClose={() => setModalGarantiaAbierto(false)}
             negocioNombre={nombreTienda}
-            negocioTelefono={negocioActual?.telefono}
+            negocioTelefono={contacto}
             productos={productos}
             combos={combos}
           />
@@ -2802,7 +2799,7 @@ export function LandingTiendaPage() {
             isOpen={modalCotizacionEventoAbierto}
             onClose={() => setModalCotizacionEventoAbierto(false)}
             negocioNombre={nombreTienda}
-            negocioTelefono={negocioActual?.telefono}
+            negocioTelefono={contacto}
             productos={productos}
             combos={combos}
           />
@@ -2815,7 +2812,7 @@ export function LandingTiendaPage() {
             isOpen={modalCuentaCorrienteAbierto}
             onClose={() => setModalCuentaCorrienteAbierto(false)}
             negocioNombre={nombreTienda}
-            negocioTelefono={negocioActual?.telefono}
+            negocioTelefono={contacto}
           />
         </Suspense>
       )}
@@ -2826,7 +2823,7 @@ export function LandingTiendaPage() {
             isOpen={modalBonoRegaloAbierto}
             onClose={() => setModalBonoRegaloAbierto(false)}
             negocioNombre={nombreTienda}
-            negocioTelefono={negocioActual?.telefono}
+            negocioTelefono={contacto}
           />
         </Suspense>
       )}
@@ -2837,7 +2834,7 @@ export function LandingTiendaPage() {
           negocioNombre={nombreTienda}
           productos={productos}
           combos={combos}
-          telefono={negocioActual?.telefono}
+          telefono={contacto}
           direccion={negocioActual?.direccion}
           ciudad={negocioActual?.ciudad}
           suscripcionValida={negocioActual?.estado === 'activo'}

@@ -1,3 +1,4 @@
+import { enlaceContactoPublico } from './contactoPublico';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
@@ -14,7 +15,6 @@ import {
 } from 'lucide-react';
 import { StorefrontDialog } from '@/components/storefront/StorefrontDialog';
 import type { Combo, Producto } from '@/types';
-import { generarUrlWhatsAppReserva } from '@/utils/reservasUtils';
 
 export type MotivoDevolucionStorefront =
   | 'temperatura_textura'
@@ -180,7 +180,7 @@ export function generarUrlWhatsAppGarantiaStorefront(
   telefono: string,
   mensaje: string
 ): string {
-  return generarUrlWhatsAppReserva(telefono, mensaje);
+  return enlaceContactoPublico(telefono, mensaje);
 }
 
 export function StorefrontGarantiaReposicionModal({
@@ -245,7 +245,7 @@ export function StorefrontGarantiaReposicionModal({
       solicitud: solicitudConfirmada,
       negocioNombre,
     });
-    return generarUrlWhatsAppGarantiaStorefront(negocioTelefono || '3001234567', mensaje);
+    return generarUrlWhatsAppGarantiaStorefront(negocioTelefono ?? '', mensaje);
   }, [solicitudConfirmada, negocioNombre, negocioTelefono]);
 
   if (!isOpen) return null;
@@ -389,7 +389,7 @@ export function StorefrontGarantiaReposicionModal({
               </div>
 
               <div className="flex flex-col gap-2 sm:flex-row">
-                <a
+                {urlWhatsApp ? <a
                   href={urlWhatsApp}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -398,7 +398,11 @@ export function StorefrontGarantiaReposicionModal({
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
                   <span>Enviar Solicitud por WhatsApp</span>
-                </a>
+                </a> : (
+                <p role="status" data-testid="storefront-sin-contacto" className="flex-1 text-sm text-neutral-300">
+                  Contacto directo no disponible. La solicitud no se ha enviado.
+                </p>
+              )}
                 <button
                   type="button"
                   onClick={onClose}

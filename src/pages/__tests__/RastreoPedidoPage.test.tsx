@@ -24,7 +24,7 @@ const mockOrder: RastreoPedido = {
   tiempoEstimadoMin: 35,
   negocio: {
     nombre: 'La Parada Gourmet',
-    telefono: '3001234567',
+    telefono: '3105559988',
     slug: 'la-parada',
   },
 };

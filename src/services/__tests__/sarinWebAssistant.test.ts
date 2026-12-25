@@ -66,7 +66,7 @@ describe('sarinWebAssistant', () => {
     negocioNombre: 'La Parada Gourmet',
     productos: mockProductos,
     combos: mockCombos,
-    telefonoNegocio: '3001234567',
+    telefonoNegocio: '3105559988',
     ciudadNegocio: 'Medellín',
     direccionNegocio: 'Calle 10 # 40-20',
   };
@@ -131,6 +131,12 @@ describe('sarinWebAssistant', () => {
     expect(resultado.texto).toContain('Calle 10 # 40-20');
     expect(resultado.texto).toContain('Medellín');
     expect(resultado.texto.toLowerCase()).toContain('domicilio');
+  });
+
+  it('no dirige al cliente a un número ficticio', () => {
+    const respuesta = responderMensajeSarinWeb({...baseContexto, telefonoNegocio:'3001234567', mensajeCliente:'asesor'});
+    expect(respuesta.whatsappLink).toBeUndefined();
+    expect(respuesta.sugerencias).toEqual(['Ver menú']);
   });
 
   it('ofrece relevo humano cuando el cliente lo pide expresamente', () => {

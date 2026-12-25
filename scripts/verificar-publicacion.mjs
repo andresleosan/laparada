@@ -18,7 +18,10 @@ try {
     assert.equal(respuesta.status(),200);
     assert((await respuesta.text()).includes(entry), 'Versión incorrecta en '+baseURL);
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:60000});
-    const nombre = 'laparada-cache-v3-'+entry.split('/').pop();
+    const nombre = worker.match(/const CACHE_NAME = '([^']+)'/)?.[1];
+    assert(nombre?.includes(entry.split('/').pop()));
+    const sw = await context.request.get('/sw.js');
+    assert((await sw.text()).includes(nombre), 'El worker desplegado no corresponde a la compilación.');
     const archivos = await page.evaluate(async ({nombre,assets})=>{
       const cache = await caches.open(nombre);
       const salida = [];

@@ -1,3 +1,4 @@
+import { enlaceContactoPublico } from './contactoPublico';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
   CalendarClock,
@@ -19,7 +20,6 @@ import { formatCOP } from '@/utils/formatCOP';
 import type { TipoBonoPrepago } from '@/types';
 import {
   MONTOS_RAPIDOS_BONO_COP,
-  generarUrlWhatsAppBono,
   getEtiquetaTipoBono,
   sanitizarMontoBonoCOP,
 } from '@/utils/bonosUtils';
@@ -188,7 +188,7 @@ export function StorefrontBonoRegaloModal({
 
   const urlWhatsApp = useMemo(() => {
     if (!confirmada) return '';
-    return generarUrlWhatsAppBono(negocioTelefono || '', mensajeWhatsApp);
+    return enlaceContactoPublico(negocioTelefono, mensajeWhatsApp);
   }, [confirmada, negocioTelefono, mensajeWhatsApp]);
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -309,7 +309,7 @@ export function StorefrontBonoRegaloModal({
                     ¡Bono configurado! Radicado {confirmada.radicado}
                   </p>
                   <p className="text-xs text-neutral-300">
-                    Envía esta solicitud por WhatsApp para coordinar el pago offline en caja o por
+                    Presenta esta solicitud para coordinar el pago en caja o por
                     transferencia y recibir la tarjeta digital con Código QR Único.
                   </p>
                 </div>
@@ -375,7 +375,7 @@ export function StorefrontBonoRegaloModal({
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row">
-              <a
+              {urlWhatsApp ? <a
                 href={urlWhatsApp}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -384,7 +384,11 @@ export function StorefrontBonoRegaloModal({
               >
                 <MessageCircle size={18} aria-hidden="true" />
                 <span>Solicitar Bono por WhatsApp</span>
-              </a>
+              </a> : (
+                <p role="status" data-testid="storefront-sin-contacto" className="flex-1 text-sm text-neutral-300">
+                  Contacto directo no disponible. La solicitud no se ha enviado.
+                </p>
+              )}
 
               <button
                 type="button"

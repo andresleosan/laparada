@@ -91,6 +91,8 @@ describe('StorefrontGarantiaReposicionModal', () => {
     });
 
     const url = generarUrlWhatsAppGarantiaStorefront('3158889900', mensaje);
+    expect(generarUrlWhatsAppGarantiaStorefront('3001234567', mensaje)).toBe('');
+    expect(generarUrlWhatsAppGarantiaStorefront('', mensaje)).toBe('');
 
     expect(mensaje).toContain('GAR-ABC12');
     expect(mensaje).toContain('LP-8899');

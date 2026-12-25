@@ -1,3 +1,4 @@
+import { enlaceContactoPublico } from './contactoPublico';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
   Building2,
@@ -14,7 +15,6 @@ import {
 } from 'lucide-react';
 import { StorefrontDialog } from '@/components/storefront/StorefrontDialog';
 import { formatCOP } from '@/utils/formatCOP';
-import { generarUrlWhatsAppReserva } from '@/utils/reservasUtils';
 
 export interface StorefrontCuentaCorrienteModalProps {
   isOpen: boolean;
@@ -129,7 +129,7 @@ export function StorefrontCuentaCorrienteModal({
 
   const urlWhatsApp = useMemo(() => {
     if (!confirmada) return '';
-    return generarUrlWhatsAppReserva(negocioTelefono || '', mensajeWhatsApp);
+    return enlaceContactoPublico(negocioTelefono, mensajeWhatsApp);
   }, [confirmada, negocioTelefono, mensajeWhatsApp]);
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -250,7 +250,7 @@ export function StorefrontCuentaCorrienteModal({
                     ¡Solicitud preparada! Radicado {confirmada.radicado}
                   </p>
                   <p className="text-xs text-neutral-300">
-                    Envíala ahora por WhatsApp para que nuestro equipo valide tu cupo en caja y
+                    Presenta esta solicitud para que nuestro equipo valide tu cupo en caja y
                     active tu cuenta corriente sin trámites bancarios.
                   </p>
                 </div>
@@ -310,7 +310,7 @@ export function StorefrontCuentaCorrienteModal({
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row">
-              <a
+              {urlWhatsApp ? <a
                 href={urlWhatsApp}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -319,7 +319,11 @@ export function StorefrontCuentaCorrienteModal({
               >
                 <MessageCircle size={18} aria-hidden="true" />
                 <span>Enviar Solicitud por WhatsApp</span>
-              </a>
+              </a> : (
+                <p role="status" data-testid="storefront-sin-contacto" className="flex-1 text-sm text-neutral-300">
+                  Contacto directo no disponible. La solicitud no se ha enviado.
+                </p>
+              )}
 
               <button
                 type="button"

@@ -11,6 +11,7 @@ assert(config.VITE_FIREBASE_PROJECT_ID === 'laparada-26' && config.VITE_USE_FIRE
 const html = readFileSync('dist/index.html','utf8');
 const sw = readFileSync('dist/sw.js','utf8');
 const entry = html.match(/src="(\/assets\/index-[\w-]+\.js)"/)?.[1];
+assert(sw.includes("'/', '/manifest.webmanifest'") && !sw.includes("match('/index.html'"), 'La PWA no puede guardar redirecciones de navegación.');
 assert(entry && sw.includes(entry) && sw.includes('/assets/CajaSinRed-') && sw.includes('/assets/ProtectedApp-')
   && sw.includes('/assets/POSPage-') && !sw.includes('__VERSION__'), 'Manifiesto sin conexión desactualizado.');
 const paths = [...sw.split('];')[0].matchAll(/['"](\/[^'"]+)['"]/g)].map(m=>m[1]);

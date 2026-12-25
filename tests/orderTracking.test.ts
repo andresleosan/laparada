@@ -177,8 +177,10 @@ describe('Servicio y utilidades de Rastreo de Pedidos (orderTracking)', () => {
     });
 
     it('construye la URL de soporte por WhatsApp con el código de orden', () => {
-      const url = buildWhatsAppHelpUrl('3001234567', 'La Parada', 'LP-ABC12345');
-      expect(url).toContain('https://wa.me/573001234567?text=');
+      expect(buildWhatsAppHelpUrl()).toBe('');
+      expect(buildWhatsAppHelpUrl('3001234567')).toBe('');
+      const url = buildWhatsAppHelpUrl('3105559988', 'La Parada', 'LP-ABC12345');
+      expect(url).toContain('https://wa.me/573105559988?text=');
       expect(decodeURIComponent(url)).toContain('LP-ABC12345');
     });
   });
